@@ -3,8 +3,8 @@ const path = require('path');
 const { createClient } = require('@supabase/supabase-js');
 
 const PORT = process.env.PORT || 3000;
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+const SUPABASE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 const STATE_ID = process.env.STATE_ID || 'principale';
 const TABLE = 'planner_state';
 
@@ -18,11 +18,37 @@ if (!supabase) {
 
 let memoryState = null;
 
+/* Spiega in italiano gli errori più comuni di Supabase */
+function describe(err) {
+  const msg = (err && (err.message || err.hint || err.details)) || String(err);
+  const code = err && err.code;
+  if (code === '42501' || /row-level security|permission denied/i.test(msg)) {
+    return 'Chiave sbagliata: in SUPABASE_SERVICE_ROLE_KEY serve la Secret key (sb_secret_…) o la service_role, non la publishable/anon.';
+  }
+  if (code === '42P01' || code === 'PGRST205' || /does not exist|could not find the table/i.test(msg)) {
+    return 'Tabella planner_state non trovata: esegui supabase.sql nel SQL Editor di Supabase.';
+  }
+  if (/invalid api key|jwt|unauthorized|401/i.test(msg)) {
+    return 'Chiave non valida: ricopia SUPABASE_SERVICE_ROLE_KEY da Supabase (Project Settings → API Keys).';
+  }
+  if (/fetch failed|ENOTFOUND|getaddrinfo|invalid url/i.test(msg)) {
+    return 'Indirizzo Supabase non raggiungibile: controlla SUPABASE_URL (https://xxxx.supabase.co, senza / finale).';
+  }
+  return msg;
+}
+
 const app = express();
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-app.get('/healthz', (req, res) => res.json({ ok: true, database: !!supabase }));
+app.get('/healthz', async (req, res) => {
+  if (!supabase) return res.json({ ok: true, database: false, problema: 'Variabili SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY mancanti su Render' });
+  // una piccola scrittura di prova: verifica la chiave e tiene sveglio anche Supabase
+  const { error } = await supabase
+    .from(TABLE)
+    .upsert({ id: '_controllo', data: { series: [], controllo: true }, updated_at: new Date().toISOString() }, { onConflict: 'id' });
+  res.json({ ok: true, database: !error, problema: error ? describe(error) : null });
+});
 
 app.get('/api/state', async (req, res) => {
   try {
@@ -36,7 +62,7 @@ app.get('/api/state', async (req, res) => {
     res.json({ data: data ? data.data : null, updated_at: data ? data.updated_at : null, database: true });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: 'Errore nel leggere i dati' });
+    res.status(500).json({ error: 'Errore nel leggere i dati', detail: describe(err) });
   }
 });
 
@@ -58,7 +84,7 @@ app.put('/api/state', async (req, res) => {
     res.json({ ok: true, updated_at, database: true });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: 'Errore nel salvare i dati' });
+    res.status(500).json({ error: 'Errore nel salvare i dati', detail: describe(err) });
   }
 });
 
