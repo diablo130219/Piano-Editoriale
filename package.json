@@ -1,0 +1,17 @@
+{
+  "name": "piano-editoriale",
+  "version": "1.0.0",
+  "description": "Programmazione YouTube: 13:00 a rotazione, 18:30 autoconclusivi, 21:00 miniserie",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0",
+    "express": "^4.19.2"
+  }
+}
