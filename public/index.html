@@ -3,15 +3,24 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Piano Editoriale YouTube</title>
-  <meta name="theme-color" content="#1f1d2b">
+  <title>Piano Editoriale</title>
+  <meta name="theme-color" content="#16141f">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <header class="top">
-    <div class="brand">
-      <h1>Piano Editoriale</h1>
-      <span id="saveState" class="save">Caricamento…</span>
+    <div class="top-inner">
+      <div class="brand">
+        <div class="logo">▶</div>
+        <div>
+          <h1>Piano Editoriale</h1>
+          <p class="sub">13:00 a rotazione · 18:30 Autoconclusivo · 21:00 Miniserie</p>
+        </div>
+      </div>
+      <span id="saveState" class="save"><i></i><b>Caricamento…</b></span>
     </div>
     <nav class="tabs" role="tablist">
       <button class="tab active" data-tab="calendario">Calendario</button>
@@ -20,51 +29,71 @@
     </nav>
   </header>
 
+  <div id="errorBanner" class="error-banner" hidden></div>
+
   <main>
     <section id="calendario" class="panel active">
+      <div id="todayHero" class="hero"></div>
+
       <div class="toolbar">
-        <button id="goToday" class="btn">Oggi</button>
-        <label class="check"><input type="checkbox" id="showPast"> Mostra giorni passati</label>
-        <label class="field-inline">Giorni
-          <select id="daysAhead">
-            <option value="30">30</option>
-            <option value="60">60</option>
-            <option value="90">90</option>
-            <option value="120">120</option>
+        <div class="legend">
+          <span class="chip f-lungo">Video Lungo</span>
+          <span class="chip f-estratto">Estratto</span>
+          <span class="chip f-libero">Libero</span>
+        </div>
+        <div class="controls">
+          <label class="switch"><input type="checkbox" id="showPast"><span></span> Giorni passati</label>
+          <select id="daysAhead" class="ctrl">
+            <option value="30">30 giorni</option>
+            <option value="60">60 giorni</option>
+            <option value="90">90 giorni</option>
+            <option value="120">120 giorni</option>
           </select>
-        </label>
+          <button id="goToday" class="ctrl primary">Oggi</button>
+        </div>
       </div>
-      <div class="legend">
-        <span class="pill f-lungo">Video Lungo</span>
-        <span class="pill f-estratto">Estratto</span>
-        <span class="pill f-libero">Libero</span>
-        <span class="legend-note">13:00 a rotazione · 18:30 Autoconclusivo · 21:00 Miniserie</span>
-      </div>
+
       <div id="calendar" class="calendar"></div>
     </section>
 
     <section id="miniserie" class="panel">
-      <p class="hint">Scrivi i titoli e, se serve, le date. Lascia vuoto per il calcolo automatico: inizio = giorno dopo il finale precedente, video lungo = finale + 4 giorni, estratti = lungo + 3 giorni.</p>
+      <div class="section-intro">
+        <h2>Miniserie</h2>
+        <p>Scrivi i titoli e, se serve, scegli le date. Su <b>Auto</b> l'app calcola tutto da sola: inizio il giorno dopo il finale precedente, video lungo 4 giorni dopo il finale, estratti 3 giorni dopo il lungo.</p>
+      </div>
       <div id="seriesList" class="series-list"></div>
-      <button id="addSeries" class="btn primary">+ Aggiungi miniserie</button>
+      <button id="addSeries" class="ctrl primary big">+ Aggiungi miniserie</button>
     </section>
 
     <section id="regole" class="panel">
+      <div class="section-intro"><h2>Regole</h2></div>
       <div class="rules">
-        <div class="rule"><h3>13:00 · A rotazione</h3>
-          <p><b>Video Lungo</b>: la miniserie da 7 episodi unita in un unico video, 4 giorni dopo il finale. Notifiche ON.</p>
-          <p><b>Estratto</b>: il video lungo diviso in 6 Shorts, da 3 giorni dopo il lungo, uno al giorno. Notifiche OFF, Video correlato = il lungo.</p>
-          <p><b>Libero</b>: nessun contenuto in coda.</p>
-          <p>Il giorno del Video Lungo gli estratti si fermano e riprendono il giorno dopo.</p>
+        <div class="rule">
+          <div class="rule-time t13">13:00</div>
+          <h3>A rotazione</h3>
+          <p><span class="chip f-lungo">Video Lungo</span> la miniserie da 7 episodi unita in un unico video, 4 giorni dopo il finale. Notifiche <b>ON</b>.</p>
+          <p><span class="chip f-estratto">Estratto</span> il video lungo diviso in 6 Shorts, da 3 giorni dopo il lungo, uno al giorno. Notifiche <b>OFF</b>, Video correlato = il lungo.</p>
+          <p><span class="chip f-libero">Libero</span> nessun contenuto in coda.</p>
+          <p class="muted">Il giorno del Video Lungo gli estratti si fermano e riprendono il giorno dopo.</p>
         </div>
-        <div class="rule"><h3>18:30 · Fisso</h3><p>Autoconclusivo, tutti i giorni. Notifiche ON.</p></div>
-        <div class="rule"><h3>21:00 · Fisso</h3><p>Miniserie da 7 episodi, una dopo l'altra. Video correlato = episodio precedente, poi il video lungo.</p></div>
-        <div class="rule"><h3>Come spostare le cose</h3>
-          <p>• Nel Calendario, il menu delle 13:00 su <b>Auto</b> lascia decidere all'app. Scegli <b>Libero</b> o <b>Estratto</b> per cambiare solo quel giorno: gli estratti successivi slittano da soli.</p>
-          <p>• Per spostare un Video Lungo vai in <b>Miniserie</b> e scegli la data: anche gli estratti si spostano.</p>
-          <p>• Per mettere in pausa le 21:00 cambia la data di <b>Inizio</b> di una miniserie: quelle dopo slittano insieme.</p>
+        <div class="rule">
+          <div class="rule-time t1830">18:30</div>
+          <h3>Autoconclusivo</h3>
+          <p>Tutti i giorni. Notifiche <b>ON</b>.</p>
         </div>
-        <div class="rule"><h3>Regole automatiche</h3>
+        <div class="rule">
+          <div class="rule-time t21">21:00</div>
+          <h3>Miniserie</h3>
+          <p>7 episodi, una miniserie dopo l'altra. Video correlato = episodio precedente, poi il video lungo.</p>
+        </div>
+        <div class="rule wide">
+          <h3>Come spostare le cose</h3>
+          <p>• Nel Calendario il menu delle 13:00 su <b>Auto</b> decide da solo. Scegli <b>Libero</b> o <b>Estratto</b> per cambiare solo quel giorno: gli estratti dopo slittano da soli.</p>
+          <p>• Per spostare un Video Lungo vai in <b>Miniserie</b> e scegli la data: anche i suoi estratti si spostano.</p>
+          <p>• Per una pausa alle 21:00 cambia la data di <b>Inizio</b> di una miniserie: quelle dopo slittano insieme.</p>
+        </div>
+        <div class="rule wide">
+          <h3>Numeri automatici</h3>
           <div class="rule-grid">
             <label>Episodi per miniserie <input type="number" min="1" max="30" data-rule="episodes"></label>
             <label>Lungo dopo il finale (giorni) <input type="number" min="0" max="30" data-rule="lungoAfter"></label>

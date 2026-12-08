@@ -2,9 +2,10 @@
   const S = window.Schedule;
   const LOCAL_KEY = 'piano-editoriale-backup';
   const STATUSES = ['', 'Da fare', 'Montato', 'Programmato', 'Pubblicato'];
-  const CHOICES = [['', 'Auto'], ['Video Lungo', 'Video Lungo'], ['Estratto', 'Estratto'], ['Libero', 'Libero']];
-  const WEEKDAYS = ['Domenica', 'Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato'];
-  const MONTHS = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
+  const WD_SHORT = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
+  const WD_LONG = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
+  const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+  const MON_SHORT = MONTHS.map((m) => m.slice(0, 3));
 
   let state = null;
   let saveTimer = null;
@@ -16,23 +17,30 @@
     const n = new Date();
     return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
   }
+  function parts(iso) { const [y, m, d] = iso.split('-').map(Number); return { y, m, d }; }
   function niceDate(iso) {
     if (!iso) return '—';
-    const [y, m, d] = iso.split('-').map(Number);
-    return `${d} ${MONTHS[m - 1]}${y !== new Date().getFullYear() ? ' ' + y : ''}`;
+    const { y, m, d } = parts(iso);
+    return `${d} ${MON_SHORT[m - 1]}${y !== new Date().getFullYear() ? ' ' + y : ''}`;
   }
-  function slug(s) {
-    return s === 'Video Lungo' ? 'lungo' : s === 'Estratto' ? 'estratto' : 'libero';
+  function weekRange(mondayIso) {
+    const a = parts(mondayIso);
+    const b = parts(S.add(mondayIso, 6));
+    return a.m === b.m ? `${a.d} – ${b.d} ${MONTHS[b.m - 1]}` : `${a.d} ${MON_SHORT[a.m - 1]} – ${b.d} ${MON_SHORT[b.m - 1]}`;
   }
-  function statusClass(s) {
-    return 'st-' + (s ? s.toLowerCase().replace(/\s/g, '') : 'vuoto');
-  }
+  const fmtClass = (f) => (f === 'Video Lungo' ? 'f-lungo' : f === 'Estratto' ? 'f-estratto' : 'f-libero');
+  const stClass = (s) => 'st-' + (s ? s.toLowerCase().replace(/\s/g, '') : 'vuoto');
+  const wk = (n) => 'w' + (((n % 4) + 4) % 4);
 
   /* ---------- Salvataggio ---------- */
-  function setSaveLabel(text, cls) {
+  function setSaveLabel(text, cls, detail) {
     const el = $('#saveState');
-    el.textContent = text;
     el.className = 'save ' + (cls || '');
+    $('b', el).textContent = text;
+    el.title = detail || text;
+    const banner = $('#errorBanner');
+    if (detail && cls === 'err') { banner.textContent = '⚠️ ' + detail; banner.hidden = false; }
+    else banner.hidden = true;
   }
   function scheduleSave() {
     try { localStorage.setItem(LOCAL_KEY, JSON.stringify(state)); } catch (e) { /* ignora */ }
@@ -47,20 +55,21 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ data: state })
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Errore');
-      setSaveLabel(json.database ? 'Salvato' : 'Salvato (senza database)', json.database ? 'ok' : 'warn');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.detail || json.error || 'Errore del server');
+      setSaveLabel(json.database ? 'Salvato' : 'Senza database', json.database ? 'ok' : 'warn',
+        json.database ? '' : 'Il server non ha le variabili Supabase: i dati si perdono al riavvio.');
     } catch (e) {
-      setSaveLabel('Non salvato – riprovo', 'err');
+      setSaveLabel('Non salvato', 'err', 'Salvataggio non riuscito: ' + e.message);
       clearTimeout(saveTimer);
-      saveTimer = setTimeout(save, 5000);
+      saveTimer = setTimeout(save, 8000);
     }
   }
   async function load() {
     try {
       const res = await fetch('/api/state');
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error);
+      if (!res.ok) throw new Error(json.detail || json.error);
       if (json.data) {
         state = json.data;
         setSaveLabel(json.database ? 'Salvato' : 'Senza database', json.database ? 'ok' : 'warn');
@@ -72,84 +81,146 @@
       let backup = null;
       try { backup = JSON.parse(localStorage.getItem(LOCAL_KEY)); } catch (er) { /* ignora */ }
       state = backup || JSON.parse(JSON.stringify(window.SEED_STATE));
-      setSaveLabel('Offline – copia locale', 'err');
+      setSaveLabel('Offline', 'err', 'Impossibile leggere i dati dal server: ' + e.message + '. Sto usando la copia salvata su questo dispositivo.');
     }
     state.days = state.days || {};
     state.rules = Object.assign({}, S.DEFAULT_RULES, state.rules || {});
   }
-
   function dayData(date) {
     if (!state.days[date]) state.days[date] = {};
     return state.days[date];
   }
 
-  /* ---------- Calendario ---------- */
-  function selectHtml(options, value, attrs, cls) {
+  /* ---------- Pezzi riutilizzabili ---------- */
+  function select(options, value, attrs, cls) {
     return `<select ${attrs} class="${cls || ''}">` + options.map(([v, l]) =>
       `<option value="${esc(v)}"${v === value ? ' selected' : ''}>${esc(l)}</option>`).join('') + '</select>';
   }
-  function statusSelect(field, date, value) {
-    return selectHtml(STATUSES.map((s) => [s, s || 'Stato…']), value, `data-date="${date}" data-field="${field}"`, 'status ' + statusClass(value));
+  function statusSel(field, date, value) {
+    return select(STATUSES.map((s) => [s, s || 'Stato']), value, `data-date="${date}" data-field="${field}" aria-label="Stato"`, 'status ' + stClass(value));
+  }
+  function formatSel(d) {
+    const opts = [['', `Auto · ${d.auto13}`], ['Video Lungo', 'Video Lungo'], ['Estratto', 'Estratto'], ['Libero', 'Libero']];
+    return select(opts, d.choice13, `data-date="${d.date}" data-field="choice13" aria-label="Formato 13:00"`, 'fmt ' + fmtClass(d.format13));
+  }
+  function bell(n) {
+    const cls = n === 'ON' ? 'on' : n === 'OFF' ? 'off' : '';
+    return `<span class="bell ${cls}" title="Notifiche iscritti">🔔 ${n}</span>`;
+  }
+  function epTag(d) {
+    return `<span class="ep${/finale/.test(d.ep21) ? ' finale' : ''}">${esc(d.ep21)}</span>`;
+  }
+
+  /* ---------- Oggi ---------- */
+  function renderHero(d) {
+    const el = $('#todayHero');
+    if (!d) { el.innerHTML = ''; el.hidden = true; return; }
+    el.hidden = false;
+    const { d: dd, m } = parts(d.date);
+    el.innerHTML = `
+      <div class="hero-date">
+        <span class="k">Oggi</span>
+        <span class="d">${dd}</span>
+        <span class="m">${WD_LONG[d.weekday]} · ${MONTHS[m - 1]}</span>
+      </div>
+      <div class="tile t13">
+        <div class="tile-head"><span class="tile-time">13:00</span>${bell(d.notify13)}</div>
+        <div>${formatSel(d)}</div>
+        <div class="tile-body">${esc(d.content13) || '<span class="muted">Nessun contenuto</span>'}</div>
+        <div class="tile-foot">${d.format13 !== 'Libero' ? statusSel('st13', d.date, d.st13) : ''}</div>
+      </div>
+      <div class="tile t1830">
+        <div class="tile-head"><span class="tile-time">18:30</span>${bell('ON')}</div>
+        <input class="title-input" placeholder="Titolo autoconclusivo…" value="${esc(d.title1830)}" data-date="${d.date}" data-field="title1830">
+        <div class="tile-foot">${statusSel('st1830', d.date, d.st1830)}</div>
+      </div>
+      <div class="tile t21">
+        <div class="tile-head"><span class="tile-time">21:00</span>${d.series21 ? epTag(d) : ''}</div>
+        <div class="tile-body">${d.series21 ? esc(d.series21) : '<span class="muted">Pausa</span>'}</div>
+        <div class="tile-foot">${d.series21 ? statusSel('st21', d.date, d.st21) : ''}</div>
+      </div>`;
+  }
+
+  /* ---------- Calendario ---------- */
+  function rowHtml(d, today) {
+    const { d: dd } = parts(d.date);
+    const weekend = d.weekday === 0 || d.weekday === 6;
+    return `
+      <div class="drow${d.date === today ? ' today' : ''}${d.date < today ? ' past' : ''}${weekend ? ' weekend' : ''}" id="d-${d.date}">
+        <div class="c-day">
+          <div class="day-id"><span class="dnum">${dd}</span><span class="dname">${WD_SHORT[d.weekday]}</span></div>
+          ${d.date === today ? '<span class="today-badge">Oggi</span>' : ''}
+          <input class="note" placeholder="+ nota" value="${esc(d.note)}" data-date="${d.date}" data-field="note">
+        </div>
+        <div class="c-slot s13">
+          <span class="slot-label">13:00</span>
+          <div class="slot-top">${formatSel(d)}${bell(d.notify13)}</div>
+          <div class="slot-text${d.content13 ? '' : ' empty'}">${esc(d.content13) || 'Nessun contenuto'}</div>
+          ${d.format13 !== 'Libero' ? `<div class="slot-foot">${statusSel('st13', d.date, d.st13)}</div>` : ''}
+        </div>
+        <div class="c-slot s1830">
+          <span class="slot-label">18:30</span>
+          <input class="title-input" placeholder="Titolo autoconclusivo…" value="${esc(d.title1830)}" data-date="${d.date}" data-field="title1830">
+          <div class="slot-foot">${statusSel('st1830', d.date, d.st1830)}</div>
+        </div>
+        <div class="c-slot s21">
+          <span class="slot-label">21:00</span>
+          ${d.series21
+            ? `<div class="slot-top">${epTag(d)}</div><div class="slot-text">${esc(d.series21)}</div><div class="slot-foot">${statusSel('st21', d.date, d.st21)}</div>`
+            : '<div class="slot-text empty">Pausa</div>'}
+        </div>
+      </div>`;
   }
 
   function renderCalendar() {
     const today = todayIso();
     const showPast = $('#showPast').checked;
     const start = state.calendarStart || today;
-    const from = showPast ? start : (today > start ? today : start);
-    const to = S.add(today > start ? today : start, Number(state.daysAhead || 60));
+    const base = today > start ? today : start;
+    const from = showPast ? start : S.mondayOf(base) < start ? start : S.mondayOf(base);
+    const to = S.add(base, Number(state.daysAhead || 60));
     const { days } = S.computeCalendar(state, from, to);
 
-    const html = days.map((d) => {
-      const isToday = d.date === today;
-      const isMonday = d.weekday === 1;
-      const choiceLabel = d.choice13 ? '' : ` (${d.auto13})`;
-      const choiceOpts = CHOICES.map(([v, l]) => [v, v ? l : 'Auto' + choiceLabel]);
+    renderHero(days.find((d) => d.date === today));
+
+    const weeks = [];
+    days.forEach((d) => {
+      const mon = S.mondayOf(d.date);
+      let w = weeks[weeks.length - 1];
+      if (!w || w.monday !== mon) { w = { monday: mon, index: d.week, days: [] }; weeks.push(w); }
+      w.days.push(d);
+    });
+
+    $('#calendar').innerHTML = weeks.map((w) => {
+      const lunghi = w.days.filter((d) => d.format13 === 'Video Lungo').length;
+      const estratti = w.days.filter((d) => d.format13 === 'Estratto').length;
       return `
-      ${isMonday || d === days[0] ? `<div class="week-label w${((d.week % 4) + 4) % 4}">Settimana dal ${niceDate(S.mondayOf(d.date))}</div>` : ''}
-      <article class="day w${((d.week % 4) + 4) % 4}${isToday ? ' today' : ''}" id="d-${d.date}">
-        <div class="day-head">
-          <div><span class="wd">${WEEKDAYS[d.weekday]}</span> <span class="dt">${niceDate(d.date)}</span>${isToday ? '<span class="badge">Oggi</span>' : ''}</div>
-          <input class="note" placeholder="Nota…" value="${esc(d.note)}" data-date="${d.date}" data-field="note">
-        </div>
-        <div class="slot">
-          <div class="time">13:00</div>
-          <div class="slot-main">
-            <div class="row">
-              ${selectHtml(choiceOpts, d.choice13, `data-date="${d.date}" data-field="choice13"`, 'pill-select f-' + slug(d.format13))}
-              <span class="notify n-${d.notify13 === 'ON' ? 'on' : d.notify13 === 'OFF' ? 'off' : 'na'}" title="Notifiche iscritti">🔔 ${d.notify13}</span>
-            </div>
-            <div class="content">${esc(d.content13) || '<span class="muted">Nessun contenuto</span>'}</div>
+      <section class="week ${wk(w.index)}">
+        <header class="week-head">
+          <div class="week-title"><span class="week-bar"></span><h3>${weekRange(w.monday)}</h3></div>
+          <div class="week-meta">
+            ${lunghi ? `<span class="chip f-lungo">${lunghi} lungo${lunghi > 1 ? 'hi' : ''}</span>` : ''}
+            ${estratti ? `<span class="chip f-estratto">${estratti} estratti</span>` : ''}
           </div>
-          ${d.format13 !== 'Libero' ? statusSelect('st13', d.date, d.st13) : '<span></span>'}
+        </header>
+        <div class="grid-head">
+          <div>Giorno</div>
+          <div><span class="dot t13"></span>13:00 · Rotazione</div>
+          <div><span class="dot t1830"></span>18:30 · Autoconclusivo</div>
+          <div><span class="dot t21"></span>21:00 · Miniserie</div>
         </div>
-        <div class="slot">
-          <div class="time">18:30</div>
-          <div class="slot-main">
-            <span class="tag t-auto">Autoconclusivo</span>
-            <input class="title-input" placeholder="Titolo…" value="${esc(d.title1830)}" data-date="${d.date}" data-field="title1830">
-          </div>
-          ${statusSelect('st1830', d.date, d.st1830)}
-        </div>
-        <div class="slot">
-          <div class="time">21:00</div>
-          <div class="slot-main">
-            ${d.series21 ? `<span class="tag t-mini">${esc(d.ep21)}</span><div class="content">${esc(d.series21)}</div>` : '<span class="muted">Pausa – nessuna miniserie</span>'}
-          </div>
-          ${d.series21 ? statusSelect('st21', d.date, d.st21) : '<span></span>'}
-        </div>
-      </article>`;
-    }).join('');
-    $('#calendar').innerHTML = html || '<p class="muted">Nessun giorno da mostrare.</p>';
+        ${w.days.map((d) => rowHtml(d, today)).join('')}
+      </section>`;
+    }).join('') || '<p class="muted">Nessun giorno da mostrare.</p>';
   }
 
   /* ---------- Miniserie ---------- */
-  function dateModeHtml(s, field, computed, autoLabel) {
+  function dateMode(s, field, computed, noneLabel) {
     const v = s[field] || '';
     const mode = v === 'none' ? 'none' : v ? 'date' : 'auto';
     return `
       <div class="dm">
-        ${selectHtml([['auto', `Auto${computed ? ': ' + niceDate(computed) : ''}`], ['date', 'Scegli data'], ['none', autoLabel]], mode, `data-id="${s.id}" data-mode="${field}"`)}
+        ${select([['auto', `Auto${computed ? ' · ' + niceDate(computed) : ''}`], ['date', 'Scegli data'], ['none', noneLabel]], mode, `data-id="${s.id}" data-mode="${field}"`)}
         ${mode === 'date' ? `<input type="date" value="${esc(v)}" data-id="${s.id}" data-date-field="${field}">` : ''}
       </div>`;
   }
@@ -160,34 +231,36 @@
       const c = computed[i];
       const airs = s.airs21 !== false;
       return `
-      <div class="series-card" data-id="${s.id}">
+      <div class="series-card">
         <div class="series-top">
           <span class="num">${i + 1}</span>
           <input class="series-title" value="${esc(s.title)}" placeholder="Titolo miniserie" data-id="${s.id}" data-sfield="title">
           <div class="series-actions">
-            <button class="icon" data-move="up" data-id="${s.id}" title="Su" ${i === 0 ? 'disabled' : ''}>↑</button>
-            <button class="icon" data-move="down" data-id="${s.id}" title="Giù" ${i === state.series.length - 1 ? 'disabled' : ''}>↓</button>
+            <button class="icon" data-move="up" data-id="${s.id}" title="Sposta su" ${i === 0 ? 'disabled' : ''}>↑</button>
+            <button class="icon" data-move="down" data-id="${s.id}" title="Sposta giù" ${i === state.series.length - 1 ? 'disabled' : ''}>↓</button>
             <button class="icon danger" data-del="${s.id}" title="Elimina">✕</button>
           </div>
         </div>
         <div class="series-grid">
           <div class="cell">
+            <div class="cell-title"><span class="dot t21" style="width:8px;height:8px;border-radius:3px;display:inline-block"></span>21:00 · Episodi</div>
             <label class="check"><input type="checkbox" data-id="${s.id}" data-sfield="airs21" ${airs ? 'checked' : ''}> Va in onda alle 21:00</label>
             ${airs ? `
               <div class="dm">
                 <span class="lbl">Inizio</span>
                 <input type="date" value="${esc(s.start || '')}" data-id="${s.id}" data-sfield="start">
-                ${s.start ? `<button class="link" data-clear="${s.id}">auto</button>` : `<span class="auto">auto: ${niceDate(c.start)}</span>`}
+                ${s.start ? `<button class="link" data-clear="${s.id}">torna ad auto</button>` : `<span class="auto">auto · ${niceDate(c.start)}</span>`}
               </div>
-              <div class="dm"><span class="lbl">Finale</span><span>${niceDate(c.finale)}</span></div>` : '<p class="muted small">Già pubblicata: niente episodi alle 21:00.</p>'}
+              <div class="dm"><span class="lbl">Finale</span><span class="val">${niceDate(c.finale)}</span></div>`
+            : '<p class="muted small">Già uscita: niente episodi alle 21:00.</p>'}
           </div>
           <div class="cell">
-            <span class="lbl">Video Lungo 13:00</span>
-            ${dateModeHtml(s, 'lungo', s.lungo ? null : c.lungo, 'Nessun lungo')}
+            <div class="cell-title"><span class="chip f-lungo" style="padding:2px 8px">13:00</span>Video Lungo</div>
+            ${dateMode(s, 'lungo', s.lungo ? null : c.lungo, 'Nessun lungo')}
           </div>
           <div class="cell">
-            <span class="lbl">Estratti 13:00</span>
-            ${dateModeHtml(s, 'estratti', s.estratti ? null : c.estratti, 'Nessun estratto')}
+            <div class="cell-title"><span class="chip f-estratto" style="padding:2px 8px">13:00</span>Estratti</div>
+            ${dateMode(s, 'estratti', s.estratti ? null : c.estratti, 'Nessun estratto')}
           </div>
         </div>
       </div>`;
@@ -198,16 +271,26 @@
     document.querySelectorAll('[data-rule]').forEach((el) => { el.value = state.rules[el.dataset.rule]; });
     $('#daysAhead').value = String(state.daysAhead || 60);
   }
-
-  function renderAll() {
-    renderCalendar();
-    renderSeries();
-    renderRules();
-  }
-
+  function renderAll() { renderCalendar(); renderSeries(); renderRules(); }
   function findSeries(id) { return state.series.find((s) => s.id === id); }
 
   /* ---------- Eventi ---------- */
+  function onDayChange(e) {
+    const { date, field } = e.target.dataset;
+    if (!date || !field) return;
+    dayData(date)[field] = e.target.value;
+    scheduleSave();
+    if (field === 'choice13' || field.startsWith('st')) renderCalendar();
+  }
+  function onDayInput(e) {
+    const { date, field } = e.target.dataset;
+    if (!date || !(field === 'title1830' || field === 'note')) return;
+    dayData(date)[field] = e.target.value;
+    // tiene allineati hero e calendario senza ridisegnare (non perde il cursore)
+    document.querySelectorAll(`[data-date="${date}"][data-field="${field}"]`).forEach((el) => { if (el !== e.target) el.value = e.target.value; });
+    scheduleSave();
+  }
+
   function bind() {
     document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => {
       document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === t));
@@ -222,19 +305,9 @@
     $('#showPast').addEventListener('change', renderCalendar);
     $('#daysAhead').addEventListener('change', (e) => { state.daysAhead = Number(e.target.value); scheduleSave(); renderCalendar(); });
 
-    const cal = $('#calendar');
-    cal.addEventListener('change', (e) => {
-      const { date, field } = e.target.dataset;
-      if (!date || !field) return;
-      dayData(date)[field] = e.target.value;
-      scheduleSave();
-      if (field === 'choice13' || field.startsWith('st')) renderCalendar();
-    });
-    cal.addEventListener('input', (e) => {
-      const { date, field } = e.target.dataset;
-      if (!date || !(field === 'title1830' || field === 'note')) return;
-      dayData(date)[field] = e.target.value;
-      scheduleSave();
+    ['#calendar', '#todayHero'].forEach((sel) => {
+      $(sel).addEventListener('change', onDayChange);
+      $(sel).addEventListener('input', onDayInput);
     });
 
     const list = $('#seriesList');
@@ -259,7 +332,7 @@
     list.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b) return;
-      if (b.dataset.clear) { findSeries(b.dataset.clear).start = ''; }
+      if (b.dataset.clear) findSeries(b.dataset.clear).start = '';
       else if (b.dataset.move) {
         const i = state.series.findIndex((s) => s.id === b.dataset.id);
         const j = b.dataset.move === 'up' ? i - 1 : i + 1;
@@ -275,8 +348,7 @@
     });
 
     $('#addSeries').addEventListener('click', () => {
-      const n = state.series.length + 1;
-      state.series.push({ id: 's' + Date.now(), title: 'Nuova miniserie ' + n, airs21: true, start: '', lungo: '', estratti: '' });
+      state.series.push({ id: 's' + Date.now(), title: 'Nuova miniserie', airs21: true, start: '', lungo: '', estratti: '' });
       scheduleSave();
       renderAll();
       const cards = document.querySelectorAll('.series-card');
@@ -293,12 +365,9 @@
     }));
   }
 
-  /* ---------- Avvio ---------- */
   (async function init() {
     bind();
     await load();
     renderAll();
-    const el = document.getElementById('d-' + todayIso());
-    if (el) el.scrollIntoView({ block: 'start' });
   })();
 })();
