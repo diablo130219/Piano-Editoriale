@@ -612,3 +612,5 @@ body { background:var(--bg); }
 .long-hint{grid-column:1/-1;margin:0}
 @media(max-width:850px){.cycle-grid{grid-template-columns:1fr}.long-form{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:400px){.cycle-card{padding:12px}.cycle-flow div{padding:8px 3px;font-size:11px}.cycle-flow strong{font-size:17px}}
+
+.slot-warning { color: #b35312; font-size: .75rem; line-height: 1.4; margin: .35rem 0 0; }

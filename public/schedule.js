@@ -38,7 +38,7 @@
     const r = Object.assign({}, DEFAULT_RULES, state.rules || {});
     let prevFinale = null;
     return state.series.map((s) => {
-      const out = { id: s.id, title: s.title || 'Senza titolo', airs21: s.airs21 !== false };
+      const out = { id: s.id, source: 'series', title: s.title || 'Senza titolo', airs21: s.airs21 !== false };
       for (const key of Object.keys(DEFAULT_RULES)) out[key] = ruleValue(s, r, key);
       if (out.airs21) {
         out.start = s.start || (prevFinale ? add(prevFinale, 1) : null);
@@ -72,7 +72,10 @@
     const queue = [];
     withDate.forEach(({ s }) => {
       const count = ruleValue(s, r, "extracts");
-      for (let k = 1; k <= count; k++) queue.push({ seriesId: s.id, title: s.title, n: k, of: count, from: s.estratti });
+      for (let k = 1; k <= count; k++) {
+        const key = JSON.stringify(['extract', s.source || 'series', s.id, k]);
+        queue.push({ key, seriesId: s.id, title: s.title, n: k, of: count, from: s.estratti });
+      }
     });
     return queue;
   }
@@ -87,31 +90,42 @@
   }
 
   /* Calendario giorno per giorno */
-  function computeCalendar(state, fromIso, toIso) {
+  function computeCalendar(state, fromIso, toIso, legacy = false) {
     const r = Object.assign({}, DEFAULT_RULES, state.rules || {});
     const series = computeSeries(state);
     const standalone = (Array.isArray(state.longVideos) ? state.longVideos : []).filter(v => v.date).map(v => ({
-      id: v.id, title: v.title, extracts: ruleValue(v, r, 'extracts'),
+      id: v.id, source: 'long', title: v.title, extracts: ruleValue(v, r, 'extracts'),
       estratti: add(v.date, Math.max(1, ruleValue(v, r, 'extractsAfter')))
     }));
     const queue = buildQueue([...series, ...standalone], r);
     const days = state.days || {};
     const anchor = mondayOf(state.calendarStart || fromIso);
-    let qi = 0;
-    // gli estratti usciti prima della data di partenza del calendario vengono consumati
+    const statuses = state.slot13Statuses || {};
     const startCal = state.calendarStart || fromIso;
+    const pinned = new Map();
+    const pending = queue.filter(extract => {
+      const entry = statuses[extract.key];
+      const date = entry && entry.date;
+      if (legacy || !entry || !isFixedStatus(entry.status) || !date || date < startCal || pinned.has(date)) return true;
+      pinned.set(date, extract);
+      return false;
+    });
+    let qi = 0;
     const out = [];
     for (let d = startCal; d <= toIso; d = add(d, 1)) {
       const day = days[d] || {};
-      const lungoSeries = series.find((s) => s.lungo === d);
+      const compilations = series.filter(s => s.lungo === d);
+      const lungoSeries = compilations[0];
       const longVideos = (Array.isArray(state.longVideos) ? state.longVideos : []).filter(v => v.date === d).sort((a,b) => a.time.localeCompare(b.time));
       const manual13 = longVideos.find(v => v.time === "13:00");
       let auto;
-      if (lungoSeries || manual13) auto = 'Video Lungo';
-      else if (qi < queue.length && queue[qi].from <= d) auto = 'Estratto';
+      const reserved = pinned.get(d);
+      if (reserved) auto = 'Estratto';
+      else if (lungoSeries || manual13) auto = 'Video Lungo';
+      else if (qi < pending.length && pending[qi].from <= d) auto = 'Estratto';
       else auto = 'Libero';
       const choice = day.choice13 || '';
-      const format = choice || auto;
+      const format = reserved ? 'Estratto' : (choice || auto);
 
       let content = '';
       let extract = null;
@@ -121,9 +135,8 @@
         content = s ? `Video lungo della miniserie «${s.title}»` : manual13 ? manual13.title : 'Video lungo: imposta la data nella scheda Miniserie';
         linked = s ? s.id : null;
       } else if (format === 'Estratto') {
-        if (qi < queue.length && queue[qi].from <= d) {
-          extract = queue[qi];
-          qi++;
+        extract = reserved || (qi < pending.length && pending[qi].from <= d ? pending[qi++] : null);
+        if (extract) {
           content = `Estratto ${extract.n}/${extract.of} – ${extract.title}`;
           linked = extract.seriesId;
         } else content = 'Nessun estratto in coda';
@@ -133,6 +146,13 @@
       const ep = airing ? diff(d, airing.start) + 1 : null;
 
       if (d >= fromIso) {
+        const compilationInSlot = format === 'Video Lungo' && lungoSeries;
+        const key13 = extract ? extract.key : (compilationInSlot ? compilationKey(lungoSeries.id) : null);
+        const extraCompilations = compilations.filter(s => s !== compilationInSlot).map(s => {
+          const key = compilationKey(s.id);
+          return { key, title: s.title, status: statuses[key]?.status || '' };
+        });
+        const count13 = compilations.length + longVideos.filter(v => v.time === '13:00').length + (extract ? 1 : 0);
         out.push({
           date: d,
           weekday: new Date(parse(d)).getUTCDay(),
@@ -144,8 +164,13 @@
           linked13: linked,
           manual13Id: format === "Video Lungo" && !lungoSeries && manual13 ? manual13.id : null,
           longVideos,
+          extraCompilations,
+          key13,
+          fixed13: Boolean(reserved),
+          conflict13: count13 > 1,
+          legacy13: !legacy ? (state.unmatched13Statuses || {})[d] || '' : '',
           notify13: format === 'Estratto' ? 'OFF' : format === 'Libero' ? '—' : 'ON',
-          st13: day.st13 || '',
+          st13: legacy ? day.st13 || '' : (key13 && statuses[key13]?.status) || '',
           title1830: day.title1830 || '',
           st1830: day.st1830 || '',
           series21: airing ? airing.title : '',
@@ -158,5 +183,30 @@
     return { days: out, series, queue };
   }
 
-  return { ruleValue, computeSeries, buildQueue, computeCalendar, add, diff, parse, fmt, mondayOf, DEFAULT_RULES };
+  function compilationKey(id) { return JSON.stringify(['compilation', id]); }
+  function isFixedStatus(status) { return status === 'Programmato' || status === 'Pubblicato'; }
+
+  // Convert the view as it was before any edits. Old labels with no identifiable
+  // content stay separate and must never be copied to a newly occupied date.
+  function migrateSlot13(state, fallbackDate) {
+    if (state.slot13Statuses && typeof state.slot13Statuses === 'object') return;
+    const oldDates = Object.keys(state.days || {}).filter(date =>
+      /^\d{4}-\d{2}-\d{2}$/.test(date) && state.days[date]?.st13).sort();
+    const statuses = {};
+    const unmatched = {};
+    if (oldDates.length) {
+      const first = state.calendarStart || oldDates[0] || fallbackDate;
+      const snapshot = computeCalendar(state, first, oldDates[oldDates.length - 1], true);
+      const byDate = new Map(snapshot.days.map(d => [d.date, d]));
+      for (const date of oldDates) {
+        const slot = byDate.get(date);
+        const status = state.days[date].st13;
+        if (slot?.key13) statuses[slot.key13] = { date, status };
+        else unmatched[date] = status;
+      }
+    }
+    state.slot13Statuses = statuses;
+    state.unmatched13Statuses = unmatched;
+  }
+  return { migrateSlot13, ruleValue, computeSeries, buildQueue, computeCalendar, add, diff, parse, fmt, mondayOf, DEFAULT_RULES };
 });

@@ -86,6 +86,7 @@
     state.days = state.days || {};
     state.longVideos = Array.isArray(state.longVideos) ? state.longVideos : [];
     state.rules = Object.assign({}, S.DEFAULT_RULES, state.rules || {});
+    S.migrateSlot13(state, todayIso());
   }
   function dayData(date) {
     if (!state.days[date]) state.days[date] = {};
@@ -102,7 +103,7 @@
   }
   function formatSel(d) {
     const opts = [['', `Auto · ${d.auto13}`], ['Video Lungo', 'Video Lungo'], ['Estratto', 'Estratto'], ['Libero', 'Libero']];
-    return select(opts, d.choice13, `data-date="${d.date}" data-field="choice13" aria-label="Formato 13:00"`, 'fmt ' + fmtClass(d.format13));
+    return select(opts, d.choice13, `data-date="${d.date}" data-field="choice13" aria-label="Formato 13:00"${d.fixed13 ? ' disabled title="Cambia lo stato per sbloccare la data"' : ''}`, 'fmt ' + fmtClass(d.format13));
   }
   function bell(n) {
     const cls = n === 'ON' ? 'on' : n === 'OFF' ? 'off' : '';
@@ -115,15 +116,28 @@
   function longStatus(v) {
     return select(STATUSES.map(s => [s,s || 'Stato']), v.status || '', `data-long-status="${esc(v.id)}" aria-label="Stato video lungo"`, 'status ' + stClass(v.status));
   }
+  function status13(key, date, value) {
+    return select(STATUSES.map(s => [s, s || 'Stato']), value,
+      `data-slot13-key="${esc(key)}" data-date="${date}" aria-label="Stato contenuto delle 13:00"`, 'status ' + stClass(value));
+  }
   function extras(d) {
     const videos = (d.longVideos || []).filter(v => v.id !== d.manual13Id);
-    return videos.length ? `<div class="long-extras">${videos.map(v => `<div class="long-extra"><span class="chip f-lungo">Video lungo · ${esc(v.time)}</span><strong>${esc(v.title)}</strong>${longStatus(v)}</div>`).join('')}</div>` : '';
+    const cards = [
+      ...videos.map(v => `<div class="long-extra"><span class="chip f-lungo">Video lungo · ${esc(v.time)}</span><strong>${esc(v.title)}</strong>${longStatus(v)}</div>`),
+      ...d.extraCompilations.map(v => `<div class="long-extra"><span class="chip f-lungo">Video da miniserie · 13:00</span><strong>${esc(v.title)}</strong>${status13(v.key, d.date, v.status)}</div>`)
+    ];
+    return cards.length ? `<div class="long-extras">${cards.join('')}</div>` : '';
   }
   function slot13Status(d) {
     const v = (d.longVideos || []).find(v => v.id === d.manual13Id);
-    return v ? longStatus(v) : statusSel('st13', d.date, d.st13);
+    return v ? longStatus(v) : d.key13 ? status13(d.key13, d.date, d.st13) : '';
   }
-
+  function slotWarnings(d) {
+    return [
+      d.conflict13 ? 'Più contenuti alle 13:00: controlla le date in YouTube Studio.' : '',
+      d.legacy13 ? `Vecchio stato non abbinato: ${d.legacy13}. Verifica in YouTube Studio.` : ''
+    ].filter(Boolean).map(message => `<p class="slot-warning">${esc(message)}</p>`).join('');
+  }
   /* ---------- Oggi ---------- */
   function renderHero(d) {
     const el = $('#todayHero');
@@ -141,6 +155,7 @@
         <div>${formatSel(d)}</div>
         <div class="tile-caption">CONTENUTO A ROTAZIONE</div><div class="tile-body">${esc(d.content13) || '<span class="muted">Nessun contenuto</span>'}</div>
         <div class="tile-foot">${d.format13 !== 'Libero' ? slot13Status(d) : ''}</div>
+        ${slotWarnings(d)}
       </div>
       <div class="tile t1830">
         <div class="tile-head"><span class="tile-time">18:30</span>${bell('ON')}</div>
@@ -170,6 +185,7 @@
           <div class="slot-top">${formatSel(d)}${bell(d.notify13)}</div>
           <div class="slot-text${d.content13 ? '' : ' empty'}">${esc(d.content13) || 'Nessun contenuto'}</div>
           ${d.format13 !== 'Libero' ? `<div class="slot-foot">${slot13Status(d)}</div>` : ''}
+          ${slotWarnings(d)}
         </div>
         <div class="c-slot s1830">
           <span class="slot-label">18:30</span>
@@ -199,7 +215,8 @@
     // Riepilogo derivato esclusivamente dal calendario, senza modificare i dati.
     const upcoming = days.filter(d => d.date >= base && d.date < S.add(base, 7));
     const slots = upcoming.flatMap(d => [
-      ...(d.format13 !== 'Libero' && !d.manual13Id ? [d.st13] : []),
+      ...(d.key13 ? [d.st13] : []),
+      ...d.extraCompilations.map(v => v.status),
       ...(d.longVideos || []).map(v => v.status || ''),
       d.st1830, ...(d.series21 ? [d.st21] : [])
     ]);
@@ -339,7 +356,15 @@
 
   /* ---------- Eventi ---------- */
   function onDayChange(e) {
-    const { date, field } = e.target.dataset;
+    const { date, field, slot13Key } = e.target.dataset;
+    if (date && slot13Key) {
+      const status = e.target.value;
+      if (status) state.slot13Statuses[slot13Key] = { date, status };
+      else delete state.slot13Statuses[slot13Key];
+      scheduleSave();
+      renderCalendar();
+      return;
+    }
     if (!date || !field) return;
     dayData(date)[field] = e.target.value;
     scheduleSave();
