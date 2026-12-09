@@ -105,7 +105,7 @@
   }
   function bell(n) {
     const cls = n === 'ON' ? 'on' : n === 'OFF' ? 'off' : '';
-    return `<span class="bell ${cls}" title="Notifiche iscritti">🔔 ${n}</span>`;
+    return `<span class="bell ${cls}" title="Notifiche iscritti"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg> ${n}</span>`;
   }
   function epTag(d) {
     return `<span class="ep${/finale/.test(d.ep21) ? ' finale' : ''}">${esc(d.ep21)}</span>`;
@@ -119,24 +119,24 @@
     const { d: dd, m } = parts(d.date);
     el.innerHTML = `
       <div class="hero-date">
-        <span class="k">Oggi</span>
+        <span class="k">Programma di oggi</span>
         <span class="d">${dd}</span>
         <span class="m">${WD_LONG[d.weekday]} · ${MONTHS[m - 1]}</span>
       </div>
       <div class="tile t13">
         <div class="tile-head"><span class="tile-time">13:00</span>${bell(d.notify13)}</div>
         <div>${formatSel(d)}</div>
-        <div class="tile-body">${esc(d.content13) || '<span class="muted">Nessun contenuto</span>'}</div>
+        <div class="tile-caption">CONTENUTO A ROTAZIONE</div><div class="tile-body">${esc(d.content13) || '<span class="muted">Nessun contenuto</span>'}</div>
         <div class="tile-foot">${d.format13 !== 'Libero' ? statusSel('st13', d.date, d.st13) : ''}</div>
       </div>
       <div class="tile t1830">
         <div class="tile-head"><span class="tile-time">18:30</span>${bell('ON')}</div>
-        <input class="title-input" placeholder="Titolo autoconclusivo…" value="${esc(d.title1830)}" data-date="${d.date}" data-field="title1830">
+        <div class="tile-caption">SHORT AUTOCONCLUSIVO</div><input class="title-input" aria-label="Titolo autoconclusivo" placeholder="Titolo autoconclusivo…" value="${esc(d.title1830)}" data-date="${d.date}" data-field="title1830">
         <div class="tile-foot">${statusSel('st1830', d.date, d.st1830)}</div>
       </div>
       <div class="tile t21">
         <div class="tile-head"><span class="tile-time">21:00</span>${d.series21 ? epTag(d) : ''}</div>
-        <div class="tile-body">${d.series21 ? esc(d.series21) : '<span class="muted">Pausa</span>'}</div>
+        <div class="tile-caption">EPISODIO MINISERIE</div><div class="tile-body">${d.series21 ? esc(d.series21) : '<span class="muted">Pausa</span>'}</div>
         <div class="tile-foot">${d.series21 ? statusSel('st21', d.date, d.st21) : ''}</div>
       </div>`;
   }
@@ -199,7 +199,7 @@
         <header class="week-head">
           <div class="week-title"><span class="week-bar"></span><h3>${weekRange(w.monday)}</h3></div>
           <div class="week-meta">
-            ${lunghi ? `<span class="chip f-lungo">${lunghi} lungo${lunghi > 1 ? 'hi' : ''}</span>` : ''}
+            ${lunghi ? `<span class="chip f-lungo">${lunghi} ${lunghi === 1 ? 'lungo' : 'lunghi'}</span>` : ''}
             ${estratti ? `<span class="chip f-estratto">${estratti} estratti</span>` : ''}
           </div>
         </header>
