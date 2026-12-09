@@ -182,6 +182,30 @@
     const { days } = S.computeCalendar(state, from, to);
 
     renderHero(days.find((d) => d.date === today));
+    // Riepilogo derivato esclusivamente dal calendario, senza modificare i dati.
+    const upcoming = days.filter(d => d.date >= base && d.date < S.add(base, 7));
+    const slots = upcoming.flatMap(d => [
+      ...(d.format13 !== 'Libero' ? [d.st13] : []),
+      d.st1830, ...(d.series21 ? [d.st21] : [])
+    ]);
+    const done = slots.filter(s => s === 'Pubblicato').length;
+    const ready = slots.filter(s => s === 'Programmato' || s === 'Montato').length;
+    const metrics = [
+      ['calendar', 'Uscite previste', slots.length, 'Nei prossimi 7 giorni'],
+      ['check', 'Pubblicate', done, 'Contenuti già online'],
+      ['clock', 'Pronte o programmate', ready, 'Montate o pianificate'],
+      ['layers', 'Da completare', slots.length - done - ready, 'Contenuti ancora da preparare']
+    ];
+    const paths = {
+      calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18"/>',
+      check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+      clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+      layers: '<path d="m12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5"/>'
+    };
+    $('#weekOverview').innerHTML = metrics.map(([key,label,value,caption]) =>
+      `<article class="metric metric-${key}"><div class="metric-top"><span>${label}</span><span class="metric-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[key]}</svg></span></div><strong>${value}</strong><small>${caption}</small></article>`
+    ).join('');
+
 
     const weeks = [];
     days.forEach((d) => {
