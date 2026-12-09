@@ -25,6 +25,7 @@
     <nav class="tabs" role="tablist"><span class="nav-caption">WORKSPACE</span>
       <button class="tab active" data-tab="calendario"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18M8 15h2m4 0h2"/></svg>Calendario</button>
       <button class="tab" data-tab="miniserie"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m10 8 6 4-6 4z"/></svg>Miniserie</button>
+      <button class="tab" data-tab="videolunghi"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg>Video lunghi</button>
       <button class="tab" data-tab="regole"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="currentColor"/><circle cx="15" cy="17" r="3" fill="currentColor"/></svg>Regole</button>
     </nav><div class="sidebar-footer"><div class="channel-avatar">T</div><div><strong>Tra le Righe</strong><small>Spazio creativo</small></div></div>
   </header>
@@ -68,6 +69,19 @@
       <button id="addSeries" class="ctrl primary big">+ Aggiungi miniserie</button>
     </section>
 
+    <section id="videolunghi" class="panel">
+      <div class="section-intro"><span class="eyebrow">PRODUZIONE VIDEO</span><h2>Video lunghi</h2><p>Programma i tuoi video lunghi indipendenti dalle miniserie. Titolo, data e ora appariranno nel calendario.</p></div>
+      <form id="longForm" class="long-form">
+        <label>Titolo del video<input id="longTitle" required maxlength="250" placeholder="Es. Il filo rosso del silenzio"></label>
+        <label>Data di uscita<input id="longDate" type="date" required></label>
+        <label>Ora di uscita<input id="longTime" type="time" required value="13:00"></label>
+        <button class="ctrl primary" type="submit" id="longSubmit">+ Aggiungi video</button>
+        <button class="ctrl" type="button" id="longCancel" hidden>Annulla modifica</button>
+      </form>
+      <div id="longList" class="long-list"></div>
+      <div class="section-intro long-linked"><h2>Video lunghi delle miniserie</h2><p>Generati automaticamente secondo le regole già impostate. Puoi cambiare le date nella sezione Miniserie.</p></div>
+      <div id="linkedLongList" class="long-list"></div>
+    </section>
     <section id="regole" class="panel">
       <div class="section-intro"><h2>Regole</h2></div>
       <div class="rules">

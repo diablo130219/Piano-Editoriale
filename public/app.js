@@ -84,6 +84,7 @@
       setSaveLabel('Offline', 'err', 'Impossibile leggere i dati dal server: ' + e.message + '. Sto usando la copia salvata su questo dispositivo.');
     }
     state.days = state.days || {};
+    state.longVideos = Array.isArray(state.longVideos) ? state.longVideos : [];
     state.rules = Object.assign({}, S.DEFAULT_RULES, state.rules || {});
   }
   function dayData(date) {
@@ -111,6 +112,18 @@
     return `<span class="ep${/finale/.test(d.ep21) ? ' finale' : ''}">${esc(d.ep21)}</span>`;
   }
 
+  function longStatus(v) {
+    return select(STATUSES.map(s => [s,s || 'Stato']), v.status || '', `data-long-status="${esc(v.id)}" aria-label="Stato video lungo"`, 'status ' + stClass(v.status));
+  }
+  function extras(d) {
+    const videos = (d.longVideos || []).filter(v => v.id !== d.manual13Id);
+    return videos.length ? `<div class="long-extras">${videos.map(v => `<div class="long-extra"><span class="chip f-lungo">Video lungo · ${esc(v.time)}</span><strong>${esc(v.title)}</strong>${longStatus(v)}</div>`).join('')}</div>` : '';
+  }
+  function slot13Status(d) {
+    const v = (d.longVideos || []).find(v => v.id === d.manual13Id);
+    return v ? longStatus(v) : statusSel('st13', d.date, d.st13);
+  }
+
   /* ---------- Oggi ---------- */
   function renderHero(d) {
     const el = $('#todayHero');
@@ -127,7 +140,7 @@
         <div class="tile-head"><span class="tile-time">13:00</span>${bell(d.notify13)}</div>
         <div>${formatSel(d)}</div>
         <div class="tile-caption">CONTENUTO A ROTAZIONE</div><div class="tile-body">${esc(d.content13) || '<span class="muted">Nessun contenuto</span>'}</div>
-        <div class="tile-foot">${d.format13 !== 'Libero' ? statusSel('st13', d.date, d.st13) : ''}</div>
+        <div class="tile-foot">${d.format13 !== 'Libero' ? slot13Status(d) : ''}</div>
       </div>
       <div class="tile t1830">
         <div class="tile-head"><span class="tile-time">18:30</span>${bell('ON')}</div>
@@ -138,7 +151,7 @@
         <div class="tile-head"><span class="tile-time">21:00</span>${d.series21 ? epTag(d) : ''}</div>
         <div class="tile-caption">EPISODIO MINISERIE</div><div class="tile-body">${d.series21 ? esc(d.series21) : '<span class="muted">Pausa</span>'}</div>
         <div class="tile-foot">${d.series21 ? statusSel('st21', d.date, d.st21) : ''}</div>
-      </div>`;
+      </div>${extras(d)}`;
   }
 
   /* ---------- Calendario ---------- */
@@ -156,7 +169,7 @@
           <span class="slot-label">13:00</span>
           <div class="slot-top">${formatSel(d)}${bell(d.notify13)}</div>
           <div class="slot-text${d.content13 ? '' : ' empty'}">${esc(d.content13) || 'Nessun contenuto'}</div>
-          ${d.format13 !== 'Libero' ? `<div class="slot-foot">${statusSel('st13', d.date, d.st13)}</div>` : ''}
+          ${d.format13 !== 'Libero' ? `<div class="slot-foot">${slot13Status(d)}</div>` : ''}
         </div>
         <div class="c-slot s1830">
           <span class="slot-label">18:30</span>
@@ -169,6 +182,7 @@
             ? `<div class="slot-top">${epTag(d)}</div><div class="slot-text">${esc(d.series21)}</div><div class="slot-foot">${statusSel('st21', d.date, d.st21)}</div>`
             : '<div class="slot-text empty">Pausa</div>'}
         </div>
+        ${extras(d)}
       </div>`;
   }
 
@@ -185,7 +199,8 @@
     // Riepilogo derivato esclusivamente dal calendario, senza modificare i dati.
     const upcoming = days.filter(d => d.date >= base && d.date < S.add(base, 7));
     const slots = upcoming.flatMap(d => [
-      ...(d.format13 !== 'Libero' ? [d.st13] : []),
+      ...(d.format13 !== 'Libero' && !d.manual13Id ? [d.st13] : []),
+      ...(d.longVideos || []).map(v => v.status || ''),
       d.st1830, ...(d.series21 ? [d.st21] : [])
     ]);
     const done = slots.filter(s => s === 'Pubblicato').length;
@@ -216,7 +231,7 @@
     });
 
     $('#calendar').innerHTML = weeks.map((w) => {
-      const lunghi = w.days.filter((d) => d.format13 === 'Video Lungo').length;
+      const lunghi = w.days.reduce((n,d) => n + (d.format13 === 'Video Lungo' && !d.manual13Id ? 1 : 0) + (d.longVideos || []).length, 0);
       const estratti = w.days.filter((d) => d.format13 === 'Estratto').length;
       return `
       <section class="week ${wk(w.index)}">
@@ -295,7 +310,20 @@
     document.querySelectorAll('[data-rule]').forEach((el) => { el.value = state.rules[el.dataset.rule]; });
     $('#daysAhead').value = String(state.daysAhead || 60);
   }
-  function renderAll() { renderCalendar(); renderSeries(); renderRules(); }
+  let editingLong = null;
+  function resetLongForm() {
+    editingLong = null;
+    $('#longForm').reset();
+    $('#longDate').value = todayIso();
+    $('#longSubmit').textContent = '+ Aggiungi video';
+    $('#longCancel').hidden = true;
+  }
+  function renderLongVideos() {
+    const sorted = [...state.longVideos].sort((a,b) => (a.date+a.time).localeCompare(b.date+b.time));
+    $('#longList').innerHTML = sorted.length ? sorted.map(v => `<article class="long-card"><div class="long-date"><strong>${esc(niceDate(v.date))}</strong><small>${esc(v.time)}</small></div><div class="long-info"><span class="eyebrow">VIDEO LUNGO</span><h3>${esc(v.title)}</h3>${longStatus(v)}</div><div class="long-actions"><button class="ctrl" data-long-edit="${esc(v.id)}">Modifica</button><button class="icon danger" title="Elimina video" aria-label="Elimina video" data-long-delete="${esc(v.id)}">✕</button></div></article>`).join('') : '<p class="long-empty">Nessun video lungo indipendente. Aggiungi il primo con il modulo qui sopra.</p>';
+    $('#linkedLongList').innerHTML = S.computeSeries(state).filter(s => s.lungo).map(s => `<article class="long-card"><div class="long-date"><strong>${esc(niceDate(s.lungo))}</strong><small>13:00</small></div><div class="long-info"><span class="eyebrow">DA MINISERIE</span><h3>${esc(s.title)}</h3></div><button class="ctrl" data-edit-linked>Miniserie</button></article>`).join('') || '<p class="muted">Nessun video da miniserie pianificato.</p>';
+  }
+  function renderAll() { renderCalendar(); renderSeries(); renderRules(); renderLongVideos(); }
   function findSeries(id) { return state.series.find((s) => s.id === id); }
 
   /* ---------- Eventi ---------- */
@@ -316,6 +344,41 @@
   }
 
   function bind() {
+    $('#longForm').addEventListener('submit', e => {
+      e.preventDefault();
+      if (!state) return;
+      const title = $('#longTitle').value.trim(), date = $('#longDate').value, time = $('#longTime').value;
+      if (!title || !date || !time) return;
+      if (date < (state.calendarStart || todayIso())) { alert('Scegli una data non precedente all’inizio del calendario.'); return; }
+      const existing = state.longVideos.find(v => v.id === editingLong);
+      if (existing) Object.assign(existing, {title,date,time});
+      else state.longVideos.push({id:'v'+Date.now(),title,date,time,status:''});
+      scheduleSave(); resetLongForm(); renderAll();
+    });
+    $('#longCancel').addEventListener('click', resetLongForm);
+    $('#longList').addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const v = state.longVideos.find(v => v.id === (b.dataset.longEdit || b.dataset.longDelete));
+      if (!v) return;
+      if (b.dataset.longEdit) {
+        editingLong = v.id; $('#longTitle').value = v.title; $('#longDate').value = v.date; $('#longTime').value = v.time;
+        $('#longSubmit').textContent = 'Salva modifiche'; $('#longCancel').hidden = false; $('#longTitle').focus();
+      } else if (confirm('Eliminare questo video lungo?')) {
+        state.longVideos = state.longVideos.filter(x => x.id !== v.id);
+        if (editingLong === v.id) resetLongForm();
+        scheduleSave(); renderAll();
+      }
+    });
+    $('#linkedLongList').addEventListener('click', e => {
+      if (e.target.closest('[data-edit-linked]')) $('[data-tab="miniserie"]').click();
+    });
+    document.addEventListener('change', e => {
+      if (!e.target.dataset.longStatus || !state) return;
+      const v = state.longVideos.find(v => v.id === e.target.dataset.longStatus);
+      if (v) { v.status = e.target.value; scheduleSave(); renderCalendar(); renderLongVideos(); }
+    });
+
     document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => {
       document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === t));
       document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === t.dataset.tab));
@@ -337,7 +400,7 @@
     const list = $('#seriesList');
     list.addEventListener('input', (e) => {
       const { id, sfield } = e.target.dataset;
-      if (id && sfield === 'title') { findSeries(id).title = e.target.value; scheduleSave(); renderCalendar(); }
+      if (id && sfield === 'title') { findSeries(id).title = e.target.value; scheduleSave(); renderCalendar(); renderLongVideos(); }
     });
     list.addEventListener('change', (e) => {
       const t = e.target;
@@ -392,6 +455,7 @@
   (async function init() {
     bind();
     await load();
+    resetLongForm();
     renderAll();
   })();
 })();

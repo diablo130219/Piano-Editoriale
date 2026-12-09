@@ -92,8 +92,10 @@
     for (let d = startCal; d <= toIso; d = add(d, 1)) {
       const day = days[d] || {};
       const lungoSeries = series.find((s) => s.lungo === d);
+      const longVideos = (Array.isArray(state.longVideos) ? state.longVideos : []).filter(v => v.date === d).sort((a,b) => a.time.localeCompare(b.time));
+      const manual13 = longVideos.find(v => v.time === "13:00");
       let auto;
-      if (lungoSeries) auto = 'Video Lungo';
+      if (lungoSeries || manual13) auto = 'Video Lungo';
       else if (qi < queue.length && queue[qi].from <= d) auto = 'Estratto';
       else auto = 'Libero';
       const choice = day.choice13 || '';
@@ -104,7 +106,7 @@
       let linked = null;
       if (format === 'Video Lungo') {
         const s = lungoSeries || null;
-        content = s ? `Video lungo della miniserie «${s.title}»` : 'Video lungo: imposta la data nella scheda Miniserie';
+        content = s ? `Video lungo della miniserie «${s.title}»` : manual13 ? manual13.title : 'Video lungo: imposta la data nella scheda Miniserie';
         linked = s ? s.id : null;
       } else if (format === 'Estratto') {
         if (qi < queue.length) {
@@ -128,6 +130,8 @@
           format13: format,
           content13: content,
           linked13: linked,
+          manual13Id: format === "Video Lungo" && !lungoSeries && manual13 ? manual13.id : null,
+          longVideos,
           notify13: format === 'Estratto' ? 'OFF' : format === 'Libero' ? '—' : 'ON',
           st13: day.st13 || '',
           title1830: day.title1830 || '',

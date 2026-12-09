@@ -572,3 +572,23 @@ body { background:var(--bg); }
  .metric-top {align-items:flex-start;}
  .metric-icon {width:23px;height:23px;}
 }
+
+/* Archivio video lunghi */
+.long-form {display:grid;grid-template-columns:minmax(180px,2fr) minmax(135px,1fr) minmax(100px,.7fr) auto;align-items:end;gap:12px;padding:20px;background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);margin-bottom:20px}
+.long-form label {display:grid;gap:7px;min-width:0;color:var(--ink-2);font-weight:650;font-size:12px}
+.long-form input {padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff;min-width:0;width:100%;font-size:14px}
+.long-list {display:grid;gap:10px;}
+.long-card {display:flex;gap:16px;align-items:center;padding:15px;background:var(--surface);border:1px solid var(--line);border-radius:13px;border-left:4px solid var(--t13);}
+.long-date {display:grid;gap:4px;background:var(--accent-soft);color:var(--accent);border-radius:10px;padding:11px;min-width:85px;text-align:center;flex:none;}
+.long-date small {font-weight:600;}
+.long-info {flex:1;min-width:0;}
+.long-info h3 {margin:3px 0 8px;overflow-wrap:anywhere;font-size:15px;}
+.long-actions {display:flex;align-items:center;gap:7px;flex-wrap:wrap;}
+.long-empty {padding:20px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);}
+.long-linked {margin-top:30px!important;}
+.long-extras {grid-column:1/-1;display:grid;gap:7px;padding:10px 14px;background:var(--accent-soft);}
+.long-extra {display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.long-extra strong {flex:1;min-width:100px;overflow-wrap:anywhere;font-size:13px;}
+.hero .long-extras {border-radius:10px;}
+@media(max-width:850px){.long-form{grid-template-columns:repeat(2,minmax(0,1fr));}.long-form label:first-child{grid-column:1/-1;}}
+@media(max-width:700px){.tab{font-size:10px;gap:3px;padding:9px 3px;white-space:nowrap;}.tab svg{width:13px;height:13px;}.long-form{padding:13px;gap:9px;}.long-form input{font-size:16px;}.long-form button{grid-column:1/-1;}.long-card{flex-wrap:wrap;gap:9px;padding:12px;}.long-actions{width:100%;justify-content:flex-end;}.long-extra{gap:7px;}.long-extras{margin:8px 10px 0;border-radius:10px;}}
