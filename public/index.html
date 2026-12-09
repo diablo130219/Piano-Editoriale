@@ -63,18 +63,21 @@
     <section id="miniserie" class="panel">
       <div class="section-intro">
         <h2>Miniserie</h2>
-        <p>Scrivi i titoli e, se serve, scegli le date. Su <b>Auto</b> l'app calcola tutto da sola: inizio il giorno dopo il finale precedente, video lungo 4 giorni dopo il finale, estratti 3 giorni dopo il lungo.</p>
+        <p>Scrivi i titoli e, se serve, scegli le date. Su <b>Auto</b> l'app calcola tutto da sola: inizio il giorno dopo il finale precedente, video lungo dopo il finale e Shorts estratti dopo il lungo, secondo le attese impostate.</p>
       </div>
       <div id="seriesList" class="series-list"></div>
       <button id="addSeries" class="ctrl primary big">+ Aggiungi miniserie</button>
     </section>
 
     <section id="videolunghi" class="panel">
-      <div class="section-intro"><span class="eyebrow">PRODUZIONE VIDEO</span><h2>Video lunghi</h2><p>Programma i tuoi video lunghi indipendenti dalle miniserie. Titolo, data e ora appariranno nel calendario.</p></div>
+      <div class="section-intro"><span class="eyebrow">PRODUZIONE VIDEO</span><h2>Video lunghi</h2><p>Programma i tuoi video lunghi indipendenti dalle miniserie. Titolo, data, ora e Shorts estratti appariranno nel calendario.</p></div>
       <form id="longForm" class="long-form">
         <label>Titolo del video<input id="longTitle" required maxlength="250" placeholder="Es. Il filo rosso del silenzio"></label>
         <label>Data di uscita<input id="longDate" type="date" required></label>
         <label>Ora di uscita<input id="longTime" type="time" required value="13:00"></label>
+        <label>Numero di Shorts estratti<input id="longExtracts" type="number" min="0" max="20" step="1"></label>
+        <label>Attesa dopo il lungo (giorni)<input id="longExtractsAfter" type="number" min="0" max="30" step="1"></label>
+        <p class="long-hint muted small">Lascia vuoto per usare le regole generali. 0 Shorts = nessun estratto; 0 giorni = primo giorno disponibile dopo la pubblicazione.</p>
         <button class="ctrl primary" type="submit" id="longSubmit">+ Aggiungi video</button>
         <button class="ctrl" type="button" id="longCancel" hidden>Annulla modifica</button>
       </form>
@@ -88,8 +91,8 @@
         <div class="rule">
           <div class="rule-time t13">13:00</div>
           <h3>A rotazione</h3>
-          <p><span class="chip f-lungo">Video Lungo</span> la miniserie da 7 episodi unita in un unico video, 4 giorni dopo il finale. Notifiche <b>ON</b>.</p>
-          <p><span class="chip f-estratto">Estratto</span> il video lungo diviso in 6 Shorts, da 3 giorni dopo il lungo, uno al giorno. Notifiche <b>OFF</b>, Video correlato = il lungo.</p>
+          <p><span class="chip f-lungo">Video Lungo</span> la miniserie unita in un unico video dopo il finale. Notifiche <b>ON</b>.</p>
+          <p><span class="chip f-estratto">Estratto</span> gli Shorts ricavati dal video lungo, dopo l’attesa configurata, uno al giorno. Notifiche <b>OFF</b>, Video correlato = il lungo.</p>
           <p><span class="chip f-libero">Libero</span> nessun contenuto in coda.</p>
           <p class="muted">Il giorno del Video Lungo gli estratti si fermano e riprendono il giorno dopo.</p>
         </div>
@@ -101,7 +104,7 @@
         <div class="rule">
           <div class="rule-time t21">21:00</div>
           <h3>Miniserie</h3>
-          <p>7 episodi, una miniserie dopo l'altra. Video correlato = episodio precedente, poi il video lungo.</p>
+          <p>Un episodio al giorno, una miniserie dopo l'altra. Video correlato = episodio precedente, poi il video lungo.</p>
         </div>
         <div class="rule wide">
           <h3>Come spostare le cose</h3>
@@ -109,14 +112,27 @@
           <p>• Per spostare un Video Lungo vai in <b>Miniserie</b> e scegli la data: anche i suoi estratti si spostano.</p>
           <p>• Per una pausa alle 21:00 cambia la data di <b>Inizio</b> di una miniserie: quelle dopo slittano insieme.</p>
         </div>
-        <div class="rule wide">
-          <h3>Numeri automatici</h3>
-          <div class="rule-grid">
-            <label>Episodi per miniserie <input type="number" min="1" max="30" data-rule="episodes"></label>
-            <label>Lungo dopo il finale (giorni) <input type="number" min="0" max="30" data-rule="lungoAfter"></label>
-            <label>Estratti per lungo <input type="number" min="0" max="20" data-rule="extracts"></label>
-            <label>Estratti dopo il lungo (giorni) <input type="number" min="0" max="30" data-rule="extractsAfter"></label>
+        <div class="rule wide cycles-panel">
+          <div class="eyebrow">PIANIFICAZIONE AUTOMATICA</div>
+          <h3>I tuoi due cicli editoriali</h3>
+          <p>Imposta i valori predefiniti. Puoi personalizzarli per ogni miniserie o video lungo senza modificare gli altri.</p>
+          <div class="cycle-grid">
+            <section class="cycle-card cycle-one">
+              <span class="cycle-kicker">01 · DALLA MINISERIE AL LUNGO</span>
+              <h3>Gli episodi diventano un video completo</h3>
+              <div class="cycle-flow"><div><strong data-rule-preview="episodes">7</strong> episodi Shorts</div><span>→</span><div>Attesa <strong data-rule-preview="lungoAfter">4</strong> giorni</div><span>→</span><div>Video lungo completo</div></div>
+              <label>Quanti episodi compongono la miniserie?<input type="number" min="1" max="30" step="1" required data-rule="episodes"></label>
+              <label>Dopo quanti giorni dal finale pubblichi il lungo?<input type="number" min="0" max="30" step="1" required data-rule="lungoAfter"></label>
+            </section>
+            <section class="cycle-card cycle-two">
+              <span class="cycle-kicker">02 · DAL LUNGO AGLI SHORTS</span>
+              <h3>Il video lungo diventa Shorts estratti</h3>
+              <div class="cycle-flow"><div>Video lungo pubblicato</div><span>→</span><div>Attesa <strong data-rule-preview="extractsAfter">3</strong> giorni</div><span>→</span><div><strong data-rule-preview="extracts">6</strong> Shorts · uno al giorno</div></div>
+              <label>Quanti Shorts ricavi dal video lungo?<input type="number" min="0" max="20" step="1" required data-rule="extracts"></label>
+              <label>Dopo quanti giorni inizi a pubblicare gli estratti?<input type="number" min="0" max="30" step="1" required data-rule="extractsAfter"></label>
+            </section>
           </div>
+          <p class="muted small">Gli estratti occupano il primo slot disponibile delle 13:00 rispettando la coda. 0 Shorts disattiva gli estratti.</p>
         </div>
       </div>
     </section>

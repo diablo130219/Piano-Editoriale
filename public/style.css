@@ -592,3 +592,23 @@ body { background:var(--bg); }
 .hero .long-extras {border-radius:10px;}
 @media(max-width:850px){.long-form{grid-template-columns:repeat(2,minmax(0,1fr));}.long-form label:first-child{grid-column:1/-1;}}
 @media(max-width:700px){.tab{font-size:10px;gap:3px;padding:9px 3px;white-space:nowrap;}.tab svg{width:13px;height:13px;}.long-form{padding:13px;gap:9px;}.long-form input{font-size:16px;}.long-form button{grid-column:1/-1;}.long-card{flex-wrap:wrap;gap:9px;padding:12px;}.long-actions{width:100%;justify-content:flex-end;}.long-extra{gap:7px;}.long-extras{margin:8px 10px 0;border-radius:10px;}}
+
+/* Due cicli editoriali, con la stessa palette premium */
+.cycle-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:18px 0}
+.cycle-card{min-width:0;padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--surface);display:grid;gap:14px;align-content:start}
+.cycle-one{border-top:4px solid var(--t21)}
+.cycle-two{border-top:4px solid var(--t13)}
+.cycle-kicker{font-size:11px;font-weight:800;letter-spacing:.08em;color:var(--accent)}
+.cycle-card h3{margin:0}
+.cycle-flow{display:flex;align-items:center;gap:6px;min-width:0}
+.cycle-flow div{flex:1;min-width:0;padding:10px 6px;border-radius:10px;background:var(--accent-soft);text-align:center;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+.cycle-flow strong{display:block;font-size:20px;color:var(--accent)}
+.cycle-flow span{color:var(--accent);font-weight:700}
+.cycle-card label,.override-field{display:grid;gap:6px;font-size:12px;font-weight:650;color:var(--ink-2)}
+.cycle-card input,.override-field input{width:100%;min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink);font:inherit}
+.series-hint{margin:8px 0 12px}
+.override-field{margin:8px 0}
+.long-form{grid-template-columns:repeat(3,minmax(0,1fr))}
+.long-hint{grid-column:1/-1;margin:0}
+@media(max-width:850px){.cycle-grid{grid-template-columns:1fr}.long-form{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:400px){.cycle-card{padding:12px}.cycle-flow div{padding:8px 3px;font-size:11px}.cycle-flow strong{font-size:17px}}

@@ -264,6 +264,9 @@
       </div>`;
   }
 
+  function overrideField(s, key, label, min, max) {
+    return `<label class="override-field">${label}<input type="number" min="${min}" max="${max}" step="1" data-id="${esc(s.id)}" data-srule="${key}" value="${esc(s[key] ?? '')}" placeholder="${state.rules[key]}"></label>`;
+  }
   function renderSeries() {
     const computed = S.computeSeries(state);
     $('#seriesList').innerHTML = state.series.map((s, i) => {
@@ -280,10 +283,12 @@
             <button class="icon danger" data-del="${s.id}" title="Elimina">✕</button>
           </div>
         </div>
+        <p class="series-hint muted small">Numeri personalizzati · lascia vuoto per usare le regole generali.</p>
         <div class="series-grid">
           <div class="cell">
             <div class="cell-title"><span class="dot t21" style="width:8px;height:8px;border-radius:3px;display:inline-block"></span>21:00 · Episodi</div>
             <label class="check"><input type="checkbox" data-id="${s.id}" data-sfield="airs21" ${airs ? 'checked' : ''}> Va in onda alle 21:00</label>
+            ${overrideField(s, "episodes", "Numero episodi", 1, 30)}
             ${airs ? `
               <div class="dm">
                 <span class="lbl">Inizio</span>
@@ -295,10 +300,13 @@
           </div>
           <div class="cell">
             <div class="cell-title"><span class="chip f-lungo" style="padding:2px 8px">13:00</span>Video Lungo</div>
+            ${overrideField(s, "lungoAfter", "Attesa dal finale (giorni)", 0, 30)}
             ${dateMode(s, 'lungo', s.lungo ? null : c.lungo, 'Nessun lungo')}
           </div>
           <div class="cell">
             <div class="cell-title"><span class="chip f-estratto" style="padding:2px 8px">13:00</span>Estratti</div>
+            ${overrideField(s, "extracts", "Numero Shorts estratti", 0, 20)}
+            ${overrideField(s, "extractsAfter", "Attesa dal lungo (giorni)", 0, 30)}
             ${dateMode(s, 'estratti', s.estratti ? null : c.estratti, 'Nessun estratto')}
           </div>
         </div>
@@ -308,6 +316,9 @@
 
   function renderRules() {
     document.querySelectorAll('[data-rule]').forEach((el) => { el.value = state.rules[el.dataset.rule]; });
+    document.querySelectorAll('[data-rule-preview]').forEach(el => { el.textContent = state.rules[el.dataset.rulePreview]; });
+    $('#longExtracts').placeholder = state.rules.extracts;
+    $('#longExtractsAfter').placeholder = state.rules.extractsAfter;
     $('#daysAhead').value = String(state.daysAhead || 60);
   }
   let editingLong = null;
@@ -320,8 +331,8 @@
   }
   function renderLongVideos() {
     const sorted = [...state.longVideos].sort((a,b) => (a.date+a.time).localeCompare(b.date+b.time));
-    $('#longList').innerHTML = sorted.length ? sorted.map(v => `<article class="long-card"><div class="long-date"><strong>${esc(niceDate(v.date))}</strong><small>${esc(v.time)}</small></div><div class="long-info"><span class="eyebrow">VIDEO LUNGO</span><h3>${esc(v.title)}</h3>${longStatus(v)}</div><div class="long-actions"><button class="ctrl" data-long-edit="${esc(v.id)}">Modifica</button><button class="icon danger" title="Elimina video" aria-label="Elimina video" data-long-delete="${esc(v.id)}">✕</button></div></article>`).join('') : '<p class="long-empty">Nessun video lungo indipendente. Aggiungi il primo con il modulo qui sopra.</p>';
-    $('#linkedLongList').innerHTML = S.computeSeries(state).filter(s => s.lungo).map(s => `<article class="long-card"><div class="long-date"><strong>${esc(niceDate(s.lungo))}</strong><small>13:00</small></div><div class="long-info"><span class="eyebrow">DA MINISERIE</span><h3>${esc(s.title)}</h3></div><button class="ctrl" data-edit-linked>Miniserie</button></article>`).join('') || '<p class="muted">Nessun video da miniserie pianificato.</p>';
+    $('#longList').innerHTML = sorted.length ? sorted.map(v => `<article class="long-card"><div class="long-date"><strong>${esc(niceDate(v.date))}</strong><small>${esc(v.time)}</small></div><div class="long-info"><span class="eyebrow">VIDEO LUNGO</span><h3>${esc(v.title)}</h3>${longStatus(v)}<p class="muted small">${S.ruleValue(v,state.rules,"extracts")} Shorts · attesa ${S.ruleValue(v,state.rules,"extractsAfter")} giorni</p></div><div class="long-actions"><button class="ctrl" data-long-edit="${esc(v.id)}">Modifica</button><button class="icon danger" title="Elimina video" aria-label="Elimina video" data-long-delete="${esc(v.id)}">✕</button></div></article>`).join('') : '<p class="long-empty">Nessun video lungo indipendente. Aggiungi il primo con il modulo qui sopra.</p>';
+    $('#linkedLongList').innerHTML = S.computeSeries(state).filter(s => s.lungo).map(s => `<article class="long-card"><div class="long-date"><strong>${esc(niceDate(s.lungo))}</strong><small>13:00</small></div><div class="long-info"><span class="eyebrow">DA MINISERIE</span><h3>${esc(s.title)}</h3><p class="muted small">${s.estratti ? s.extracts : 0} Shorts · attesa ${s.extractsAfter} giorni</p></div><button class="ctrl" data-edit-linked>Miniserie</button></article>`).join('') || '<p class="muted">Nessun video da miniserie pianificato.</p>';
   }
   function renderAll() { renderCalendar(); renderSeries(); renderRules(); renderLongVideos(); }
   function findSeries(id) { return state.series.find((s) => s.id === id); }
@@ -351,8 +362,13 @@
       if (!title || !date || !time) return;
       if (date < (state.calendarStart || todayIso())) { alert('Scegli una data non precedente all’inizio del calendario.'); return; }
       const existing = state.longVideos.find(v => v.id === editingLong);
-      if (existing) Object.assign(existing, {title,date,time});
-      else state.longVideos.push({id:'v'+Date.now(),title,date,time,status:''});
+      const video = existing || {id:'v'+Date.now(),status:''};
+      Object.assign(video, {title,date,time});
+      for (const [key, selector] of [['extracts','#longExtracts'], ['extractsAfter','#longExtractsAfter']]) {
+        const input = $(selector);
+        if (input.value === '') delete video[key]; else video[key] = Number(input.value);
+      }
+      if (!existing) state.longVideos.push(video);
       scheduleSave(); resetLongForm(); renderAll();
     });
     $('#longCancel').addEventListener('click', resetLongForm);
@@ -363,7 +379,8 @@
       if (!v) return;
       if (b.dataset.longEdit) {
         editingLong = v.id; $('#longTitle').value = v.title; $('#longDate').value = v.date; $('#longTime').value = v.time;
-        $('#longSubmit').textContent = 'Salva modifiche'; $('#longCancel').hidden = false; $('#longTitle').focus();
+        $('#longExtracts').value = v.extracts ?? ''; $('#longExtractsAfter').value = v.extractsAfter ?? '';
+        $('#longSubmit').textContent = 'Salva modifiche' ; $('#longCancel').hidden = false; $('#longTitle').focus();
       } else if (confirm('Eliminare questo video lungo?')) {
         state.longVideos = state.longVideos.filter(x => x.id !== v.id);
         if (editingLong === v.id) resetLongForm();
@@ -408,6 +425,10 @@
       if (!s) return;
       if (t.dataset.sfield === 'airs21') s.airs21 = t.checked;
       else if (t.dataset.sfield === 'start') s.start = t.value || '';
+      else if (t.dataset.srule) {
+        if (!t.checkValidity()) { t.reportValidity(); renderSeries(); return; }
+        if (t.value === '') delete s[t.dataset.srule]; else s[t.dataset.srule] = Number(t.value);
+      }
       else if (t.dataset.mode) {
         const f = t.dataset.mode;
         s[f] = t.value === 'none' ? 'none' : t.value === 'date' ? (s[f] && s[f] !== 'none' ? s[f] : todayIso()) : '';
@@ -445,7 +466,7 @@
 
     document.querySelectorAll('[data-rule]').forEach((el) => el.addEventListener('change', () => {
       const v = parseInt(el.value, 10);
-      if (Number.isNaN(v)) return;
+      if (!el.checkValidity() || !Number.isInteger(v)) { el.value = state.rules[el.dataset.rule]; return; }
       state.rules[el.dataset.rule] = v;
       scheduleSave();
       renderAll();

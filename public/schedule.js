@@ -27,16 +27,23 @@
     extractsAfter: 3    // giorni dopo il lungo per il primo estratto
   };
 
+  function ruleValue(item, rules, key) {
+    const value = item && item[key];
+    return value !== undefined && value !== null && value !== '' && Number.isInteger(Number(value)) && Number(value) >= (key === 'episodes' ? 1 : 0)
+      ? Number(value) : (rules && rules[key] != null ? Number(rules[key]) : DEFAULT_RULES[key]);
+  }
+
   /* Calcola le date di ogni miniserie */
   function computeSeries(state) {
     const r = Object.assign({}, DEFAULT_RULES, state.rules || {});
     let prevFinale = null;
     return state.series.map((s) => {
       const out = { id: s.id, title: s.title || 'Senza titolo', airs21: s.airs21 !== false };
+      for (const key of Object.keys(DEFAULT_RULES)) out[key] = ruleValue(s, r, key);
       if (out.airs21) {
         out.start = s.start || (prevFinale ? add(prevFinale, 1) : null);
         out.startAuto = !s.start;
-        out.finale = out.start ? add(out.start, r.episodes - 1) : null;
+        out.finale = out.start ? add(out.start, out.episodes - 1) : null;
         if (out.finale) prevFinale = out.finale;
       } else {
         out.start = null;
@@ -44,12 +51,12 @@
       }
       if (s.lungo === 'none') out.lungo = null;
       else if (s.lungo) out.lungo = s.lungo;
-      else out.lungo = out.finale ? add(out.finale, r.lungoAfter) : null;
+      else out.lungo = out.finale ? add(out.finale, out.lungoAfter) : null;
       out.lungoAuto = !s.lungo;
 
       if (s.estratti === 'none') out.estratti = null;
       else if (s.estratti) out.estratti = s.estratti;
-      else out.estratti = out.lungo ? add(out.lungo, r.extractsAfter) : null;
+      else out.estratti = out.lungo ? add(out.lungo, Math.max(1, out.extractsAfter)) : null;
       out.estrattiAuto = !s.estratti;
       return out;
     });
@@ -64,7 +71,8 @@
       .sort((a, b) => (a.s.estratti < b.s.estratti ? -1 : a.s.estratti > b.s.estratti ? 1 : a.i - b.i));
     const queue = [];
     withDate.forEach(({ s }) => {
-      for (let k = 1; k <= r.extracts; k++) queue.push({ seriesId: s.id, title: s.title, n: k, of: r.extracts, from: s.estratti });
+      const count = ruleValue(s, r, "extracts");
+      for (let k = 1; k <= count; k++) queue.push({ seriesId: s.id, title: s.title, n: k, of: count, from: s.estratti });
     });
     return queue;
   }
@@ -82,7 +90,11 @@
   function computeCalendar(state, fromIso, toIso) {
     const r = Object.assign({}, DEFAULT_RULES, state.rules || {});
     const series = computeSeries(state);
-    const queue = buildQueue(series, r);
+    const standalone = (Array.isArray(state.longVideos) ? state.longVideos : []).filter(v => v.date).map(v => ({
+      id: v.id, title: v.title, extracts: ruleValue(v, r, 'extracts'),
+      estratti: add(v.date, Math.max(1, ruleValue(v, r, 'extractsAfter')))
+    }));
+    const queue = buildQueue([...series, ...standalone], r);
     const days = state.days || {};
     const anchor = mondayOf(state.calendarStart || fromIso);
     let qi = 0;
@@ -109,7 +121,7 @@
         content = s ? `Video lungo della miniserie «${s.title}»` : manual13 ? manual13.title : 'Video lungo: imposta la data nella scheda Miniserie';
         linked = s ? s.id : null;
       } else if (format === 'Estratto') {
-        if (qi < queue.length) {
+        if (qi < queue.length && queue[qi].from <= d) {
           extract = queue[qi];
           qi++;
           content = `Estratto ${extract.n}/${extract.of} – ${extract.title}`;
@@ -137,7 +149,7 @@
           title1830: day.title1830 || '',
           st1830: day.st1830 || '',
           series21: airing ? airing.title : '',
-          ep21: ep ? `Ep. ${ep}/${r.episodes}${ep === r.episodes ? ' (finale)' : ''}` : '',
+          ep21: ep ? `Ep. ${ep}/${airing.episodes}${ep === airing.episodes ? ' (finale)' : ''}` : '',
           st21: day.st21 || '',
           note: day.note || ''
         });
@@ -146,5 +158,5 @@
     return { days: out, series, queue };
   }
 
-  return { computeSeries, buildQueue, computeCalendar, add, diff, parse, fmt, mondayOf, DEFAULT_RULES };
+  return { ruleValue, computeSeries, buildQueue, computeCalendar, add, diff, parse, fmt, mondayOf, DEFAULT_RULES };
 });
