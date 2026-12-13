@@ -2,11 +2,13 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const { createClient } = require('@supabase/supabase-js');
+const wa = require('./whatsapp');
 
 const PORT = process.env.PORT || 3000;
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
 const SUPABASE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 const AGENDA_ID = process.env.AGENDA_ID || 'agenda';
+const CRON_SECRET = (process.env.CRON_SECRET || '').trim(); // chiave per /api/cron (facoltativa)
 const TABLE = 'planner_state';
 
 const AUTHORS = ['Monica', 'Giulia'];
@@ -23,7 +25,7 @@ if (!supabase) {
   console.warn('ATTENZIONE: SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY mancanti. I dati restano solo in memoria e si perdono al riavvio.');
 }
 
-let memoryState = { notes: [], series: [], bank: [] };
+let memoryState = { notes: [], series: [], bank: [], sent: {} };
 
 /* Spiega in italiano gli errori più comuni di Supabase */
 function describe(err) {
@@ -50,7 +52,8 @@ function normalize(data) {
   return {
     notes: Array.isArray(d.notes) ? d.notes : [],
     series: Array.isArray(d.series) ? d.series : [],
-    bank: Array.isArray(d.bank) ? d.bank : []
+    bank: Array.isArray(d.bank) ? d.bank : [],
+    sent: d.sent && typeof d.sent === 'object' && !Array.isArray(d.sent) ? d.sent : {} // promemoria WhatsApp già inviati
   };
 }
 
@@ -166,6 +169,30 @@ const COLLECTIONS = {
   bank: { clean: cleanBank, label: 'Voce della banca' }
 };
 
+/* Dati da mostrare (senza la memoria interna degli invii) */
+function publicState(state) { const { sent, ...rest } = state; return rest; }
+
+/* ---------- Promemoria WhatsApp: controlla cosa inviare adesso ---------- */
+let ticking = false;
+async function tick() {
+  if (!wa.anyConfigured() || ticking) return { inviati: 0 };
+  ticking = true;
+  try {
+    const messages = await exclusive(async () => {
+      const state = await readState();
+      const before = JSON.stringify(state.sent);
+      const { out, sent } = wa.plan(state);
+      state.sent = sent;
+      if (out.length || JSON.stringify(sent) !== before) await writeState(state);
+      return out;
+    });
+    messages.forEach((m) => wa.send(m.to, m.text));
+    return { inviati: messages.length };
+  } finally {
+    ticking = false;
+  }
+}
+
 function fail(res, err, what) {
   console.error(err);
   res.status(500).json({ error: what, detail: describe(err) });
@@ -189,14 +216,14 @@ app.get('/api/config', (req, res) => res.json({ authors: AUTHORS, types: TYPES, 
 /* Tutti i dati insieme: note, miniserie e banca */
 app.get('/api/data', async (req, res) => {
   try {
-    res.json(Object.assign(await readState(), { database: Boolean(supabase) }));
+    res.json(Object.assign(publicState(await readState()), { database: Boolean(supabase), whatsapp: wa.configured() }));
   } catch (err) { fail(res, err, 'Errore nel leggere i dati'); }
 });
 
 /* Copia di sicurezza da scaricare */
 app.get('/api/export', async (req, res) => {
   try {
-    const state = await readState();
+    const state = publicState(await readState());
     const day = new Date().toISOString().slice(0, 10);
     res.setHeader('Content-Disposition', `attachment; filename="agenda-tra-le-righe-${day}.json"`);
     res.type('application/json').send(JSON.stringify(Object.assign({ app: 'Agenda Tra le Righe', esportato: new Date().toISOString() }, state), null, 2));
@@ -221,12 +248,14 @@ app.post('/api/notes/bulk', async (req, res) => {
     items.push(item);
   }
   try {
-    await exclusive(async () => {
+    const series = await exclusive(async () => {
       const state = await readState();
       state.notes = state.notes.concat(items);
       await writeState(state);
+      return state.series;
     });
     res.status(201).json({ notes: items, database: Boolean(supabase) });
+    wa.onBulkCreate(items, req.body.editor || (list[0] && list[0].editor), series);
   } catch (err) { fail(res, err, 'Errore nel salvare le note'); }
 });
 
@@ -236,12 +265,14 @@ for (const [name, { clean, label }] of Object.entries(COLLECTIONS)) {
     const { item, error } = clean(req.body);
     if (error) return res.status(400).json({ error });
     try {
-      await exclusive(async () => {
+      const series = await exclusive(async () => {
         const state = await readState();
         state[name] = state[name].concat(item);
         await writeState(state);
+        return state.series;
       });
       res.status(201).json({ item, note: item, database: Boolean(supabase) });
+      if (name === 'notes') wa.onNoteChange('create', null, item, req.body && req.body.editor, series);
     } catch (err) { fail(res, err, `Errore nel salvare: ${label}`); }
   });
 
@@ -253,33 +284,67 @@ for (const [name, { clean, label }] of Object.entries(COLLECTIONS)) {
         if (i < 0) return { status: 404, body: { error: `${label} non trovata: forse è stata eliminata` } };
         const { item, error } = clean(req.body, state[name][i]);
         if (error) return { status: 400, body: { error } };
+        const before = state[name][i];
         state[name] = state[name].slice();
         state[name][i] = item;
         await writeState(state);
-        return { status: 200, body: { item, note: item, database: Boolean(supabase) } };
+        return { status: 200, body: { item, note: item, database: Boolean(supabase) }, before, series: state.series };
       });
       res.status(result.status).json(result.body);
+      if (name === 'notes' && result.before) wa.onNoteChange('update', result.before, result.body.item, req.body && req.body.editor, result.series);
     } catch (err) { fail(res, err, `Errore nel salvare: ${label}`); }
   });
 
   app.delete(`/api/${name}/:id`, async (req, res) => {
     try {
-      await exclusive(async () => {
+      const gone = await exclusive(async () => {
         const state = await readState();
+        const old = state[name].find((n) => n.id === req.params.id);
         state[name] = state[name].filter((n) => n.id !== req.params.id);
         // eliminando una miniserie, le sue note restano ma senza collegamento
         if (name === 'series') state.notes = state.notes.map((n) => (n.series === req.params.id ? Object.assign({}, n, { series: '', episode: null }) : n));
         await writeState(state);
+        return { old, series: state.series };
       });
       res.json({ ok: true });
+      if (name === 'notes' && gone.old) wa.onNoteChange('delete', gone.old, null, req.query.da, gone.series);
     } catch (err) { fail(res, err, `Errore nell'eliminare: ${label}`); }
   });
 }
 
+/* ---------- WhatsApp ---------- */
+app.get('/api/whatsapp', (req, res) => res.json({ configurato: wa.configured(), ultimi: wa.log.slice(0, 10) }));
+
+const lastTest = {};
+app.post('/api/whatsapp/prova', async (req, res) => {
+  const to = req.body && req.body.to;
+  if (!wa.AUTHORS.includes(to)) return res.status(400).json({ error: 'Destinataria non valida' });
+  if (!wa.configured()[to.toLowerCase()]) return res.status(400).json({ error: `WhatsApp di ${to} non configurato su Render (WA_${to.toUpperCase()}_PHONE e WA_${to.toUpperCase()}_KEY)` });
+  if (Date.now() - (lastTest[to] || 0) < 60000) return res.status(429).json({ error: 'Aspetta un minuto prima di un\'altra prova' });
+  lastTest[to] = Date.now();
+  const r = await wa.send(to, `✅ Ciao ${to}! Le notifiche dell'agenda Tra le Righe arrivano qui su WhatsApp.`);
+  if (!r.ok) return res.status(502).json({ error: 'CallMeBot non ha accettato il messaggio: controlla numero e chiave' });
+  res.json({ ok: true });
+});
+
+/* Da chiamare con cron-job.org agli orari dei promemoria (sveglia anche il sito su Render) */
+app.get('/api/cron', async (req, res) => {
+  if (CRON_SECRET && req.query.chiave !== CRON_SECRET) return res.status(403).json({ error: 'Chiave non valida' });
+  try {
+    res.json(Object.assign({ ok: true, ora: wa.romeNow() }, await tick()));
+  } catch (err) { fail(res, err, 'Errore nei promemoria'); }
+});
+
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
 if (require.main === module) {
-  app.listen(PORT, () => console.log(`Agenda attiva sulla porta ${PORT}`));
+  app.listen(PORT, () => {
+    console.log(`Agenda attiva sulla porta ${PORT}`);
+    console.log('WhatsApp:', JSON.stringify(wa.configured()));
+    // controlla subito (il sito potrebbe essersi appena svegliato) e poi ogni minuto
+    setTimeout(() => tick().catch((e) => console.warn('Promemoria:', e.message)), 3000);
+    setInterval(() => tick().catch((e) => console.warn('Promemoria:', e.message)), 60000);
+  });
 }
 
-module.exports = { app, cleanNote, cleanSeries, cleanBank };
+module.exports = { app, cleanNote, cleanSeries, cleanBank, tick };

@@ -49,6 +49,7 @@
 
   let notes = [];
   let series = [];
+  let waConfig = {};
   let month = todayIso().slice(0, 7); // mese mostrato nell'agenda mensile
   let me = localStorage.getItem(ME_KEY);
   if (!AUTHORS.includes(me)) me = AUTHORS[0];
@@ -119,6 +120,7 @@
       const json = await api('GET', '/api/data');
       notes = Array.isArray(json.notes) ? json.notes : [];
       series = Array.isArray(json.series) ? json.series : [];
+      waConfig = json.whatsapp || {};
       try { localStorage.setItem(CACHE_KEY, JSON.stringify({ notes, series })); } catch (e) { /* ignora */ }
       if (json.database) setStatus('Sincronizzato', 'ok');
       else setStatus('Senza database', 'warn', 'Il server non ha le variabili Supabase: le note si perdono al riavvio.');
@@ -220,6 +222,17 @@
     $('#dailyQuote').textContent = `“${QUOTES[doy % QUOTES.length]}”`;
     $('#whoButtons').innerHTML = AUTHORS.map((a) =>
       `<button type="button" class="who-btn a-${a.toLowerCase()} ${a === me ? 'active' : ''}" data-who="${a}" aria-pressed="${a === me}"><span class="who-avatar">${a[0]}</span><span class="who-name">${a}</span></button>`).join('');
+  }
+
+  /* Stato delle notifiche WhatsApp nella barra laterale */
+  function renderWhatsApp() {
+    $('#waPeople').innerHTML = AUTHORS.map((a) => {
+      const on = Boolean(waConfig[a.toLowerCase()]);
+      return `<span class="wa-person ${on ? 'on' : ''}" title="${on ? 'Attive' : 'Da configurare su Render'}"><i></i>${a}</span>`;
+    }).join('');
+    const mineOn = Boolean(waConfig[me.toLowerCase()]);
+    $('#waTest').disabled = !mineOn;
+    $('#waTest').title = mineOn ? `Manda un messaggio di prova al WhatsApp di ${me}` : `Prima vanno aggiunti su Render WA_${me.toUpperCase()}_PHONE e WA_${me.toUpperCase()}_KEY`;
   }
 
   function renderLegend() {
@@ -580,6 +593,7 @@
   function renderAll() {
     const map = byDate();
     applyTheme();
+    renderWhatsApp();
     renderHero(map);
     renderMonth(map);
     renderOverview();
@@ -736,7 +750,7 @@
     if (!confirm('Eliminare questa nota? Non si può annullare.')) return;
     setStatus('Salvataggio…', 'pending');
     try {
-      await api('DELETE', '/api/notes/' + encodeURIComponent(editing.id));
+      await api('DELETE', '/api/notes/' + encodeURIComponent(editing.id) + '?da=' + encodeURIComponent(me));
       closeForm();
       await load(true);
     } catch (err) {
@@ -953,6 +967,16 @@
     $('#deleteNote').addEventListener('click', deleteCurrent);
     $('#duplicateNote').addEventListener('click', duplicateCurrent);
     $('#noteDialog').addEventListener('click', (e) => { if (e.target === $('#noteDialog')) closeForm(); });
+
+    $('#waTest').addEventListener('click', async () => {
+      const btn = $('#waTest');
+      btn.disabled = true;
+      try {
+        await api('POST', '/api/whatsapp/prova', { to: me });
+        toast(`Prova inviata: controlla WhatsApp, ${me}`);
+      } catch (err) { toast('Prova non riuscita: ' + err.message); }
+      setTimeout(renderWhatsApp, 1500);
+    });
 
     bindDrag();
 

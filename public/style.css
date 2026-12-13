@@ -841,3 +841,16 @@ body.theme-giulia { --tile-a: #b84a73; --tile-b: #8e3657; --tile-line: #7a2c4a; 
 .bank-foot .ctrl.small-btn { padding: 5px 10px; }
 #planForm { padding: 22px; display: flex; flex-direction: column; gap: 12px; background: var(--grain); }
 #planForm p { margin: 0; }
+
+/* ---- Notifiche WhatsApp nella barra laterale ---- */
+.wa-box { margin: 10px 14px 0; padding: 10px 12px; border-radius: 10px; background: #ffffff08; border: 1px solid #ffffff14; display: flex; flex-direction: column; gap: 8px; }
+.wa-head { font-size: 12px; font-weight: 700; color: #e8dff0; display: flex; align-items: center; gap: 6px; }
+.wa-people { display: flex; gap: 10px; flex-wrap: wrap; }
+.wa-person { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #b9aec6; }
+.wa-person i { width: 7px; height: 7px; border-radius: 50%; background: #8a8698; }
+.wa-person.on { color: #eafbf1; }
+.wa-person.on i { background: #35c98a; }
+.wa-test { border: 1px dashed #ffffff33; background: transparent; color: #e8dff0; border-radius: 8px; padding: 6px 8px; font-size: 12px; font-weight: 600; }
+.wa-test:hover:not(:disabled) { background: #ffffff12; }
+.wa-test:disabled { opacity: .45; cursor: default; }
+@media (max-width: 1049px) { .wa-box { flex-direction: row; align-items: center; flex-wrap: wrap; margin: 0 14px 10px; } }
