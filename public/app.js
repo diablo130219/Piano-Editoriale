@@ -12,37 +12,44 @@
     idea: { label: 'Idea / da fare', short: 'Idea', icon: '✦' }
   };
   const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
-  const WEEKDAYS = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
+  const WD_LONG = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
+  const WD_SHORT = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
   const ME_KEY = 'agenda-autrice';
   const CACHE_KEY = 'agenda-note-copia';
+  const VIEW_KEY = 'agenda-vista';
   const REFRESH_MS = 30000;
 
   let notes = [];
   let me = localStorage.getItem(ME_KEY);
   if (!AUTHORS.includes(me)) me = AUTHORS[0];
-  let selected = todayIso();
-  let month = selected.slice(0, 7);
   let editing = null; // nota in modifica (null = nuova)
   let formType = 'uscita';
   let formAuthor = me;
   const filters = { types: new Set(Object.keys(TYPES)), author: '', period: 'all', q: '', hideDone: false };
+  const view = { showPast: false, daysAhead: 60 };
+  try { Object.assign(view, JSON.parse(localStorage.getItem(VIEW_KEY)) || {}); } catch (e) { /* ignora */ }
 
   /* ---------- Date ---------- */
-  function todayIso() {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  }
-  function toDate(iso) { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); }
   function iso(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+  function todayIso() { return iso(new Date()); }
+  function toDate(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); }
+  function addDays(s, n) { const d = toDate(s); d.setDate(d.getDate() + n); return iso(d); }
+  function mondayOf(s) { const d = toDate(s); return addDays(s, -((d.getDay() + 6) % 7)); }
   function longDate(s) { const d = toDate(s); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; }
-  function weekday(s) { return WEEKDAYS[toDate(s).getDay()]; }
+  function weekRange(mon) {
+    const a = toDate(mon), b = toDate(addDays(mon, 6));
+    const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+    return a.getMonth() === b.getMonth()
+      ? `${a.getDate()} – ${b.getDate()} ${cap(MONTHS[b.getMonth()])}`
+      : `${a.getDate()} ${cap(MONTHS[a.getMonth()]).slice(0, 3)} – ${b.getDate()} ${cap(MONTHS[b.getMonth()]).slice(0, 3)}`;
+  }
   function stamp(t) {
     if (!t) return '';
     const d = new Date(t);
     return `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)} alle ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
-  /* ---------- Stato salvataggio ---------- */
+  /* ---------- Server ---------- */
   function setStatus(text, cls, detail) {
     const el = $('#saveState');
     el.className = 'save ' + (cls || '');
@@ -87,82 +94,159 @@
       return (desc ? -k : k) || (a.createdAt || '').localeCompare(b.createdAt || '');
     });
   }
-  function notesOn(date) { return sortNotes(notes.filter((n) => n.date === date)); }
-
-  function noteCard(n, showDate) {
+  function byDate() {
+    const out = {};
+    for (const n of notes) (out[n.date] = out[n.date] || []).push(n);
+    for (const k in out) out[k] = sortNotes(out[k]);
+    return out;
+  }
+  function typeTag(n) {
     const t = TYPES[n.type] || TYPES.idea;
-    const edited = n.updatedBy && n.updatedAt && n.updatedAt !== n.createdAt && n.updatedBy !== n.author
-      ? ` · modificata da ${esc(n.updatedBy)}` : '';
+    return `<span class="tag type-${esc(n.type)}">${t.icon} ${esc(t.short)}${n.type === 'idea' && n.done ? ' · fatta' : ''}</span>`;
+  }
+  function authorTag(n) {
+    return `<span class="author a-${esc(n.author.toLowerCase())}" title="Scritta da ${esc(n.author)}"><b>${esc(n.author[0])}</b>${esc(n.author)}</span>`;
+  }
+  function editedBy(n) {
+    return n.updatedBy && n.updatedAt && n.updatedAt !== n.createdAt && n.updatedBy !== n.author
+      ? `<p class="muted small edited">modificata da ${esc(n.updatedBy)}</p>` : '';
+  }
+  function linkHtml(n) {
+    return n.link ? `<a class="note-link" href="${esc(n.link)}" target="_blank" rel="noopener noreferrer">↗ ${esc(n.link.replace(/^https?:\/\/(www\.)?/, ''))}</a>` : '';
+  }
+
+  /* Nota nella lista dei giorni e nell'elenco */
+  function noteCard(n, showDate) {
     return `<article class="note type-${esc(n.type)} ${n.done ? 'is-done' : ''}" data-id="${esc(n.id)}" tabindex="0">
       <div class="note-top">
-        <span class="tag type-${esc(n.type)}">${t.icon} ${esc(t.short)}${n.type === 'idea' && n.done ? ' · fatta' : ''}</span>
-        ${showDate ? `<span class="note-date">${esc(weekday(n.date).slice(0, 3))} ${esc(longDate(n.date))}</span>` : ''}
+        ${typeTag(n)}
+        ${showDate ? `<span class="note-date">${esc(WD_SHORT[toDate(n.date).getDay()])} ${esc(longDate(n.date))}</span>` : ''}
         ${n.time ? `<span class="note-time">${esc(n.time)}</span>` : ''}
-        <span class="author a-${esc(n.author.toLowerCase())}" title="Scritta da ${esc(n.author)}">${esc(n.author)}</span>
+        ${authorTag(n)}
       </div>
-      ${n.title ? `<h3>${esc(n.title)}</h3>` : ''}
+      ${n.title ? `<h4>${esc(n.title)}</h4>` : ''}
       ${n.text ? `<p class="note-text">${esc(n.text)}</p>` : ''}
-      ${n.link ? `<a class="note-link" href="${esc(n.link)}" target="_blank" rel="noopener noreferrer">${esc(n.link.replace(/^https?:\/\//, ''))}</a>` : ''}
-      ${edited ? `<p class="muted small">${edited.slice(3)}</p>` : ''}
+      ${linkHtml(n)}
+      ${editedBy(n)}
     </article>`;
   }
 
-  /* ---------- Intestazione ---------- */
-  function renderWho() {
+  /* ---------- Chi scrive: colori ---------- */
+  function applyTheme() {
+    document.body.classList.toggle('theme-monica', me === 'Monica');
+    document.body.classList.toggle('theme-giulia', me === 'Giulia');
+    $('#greeting').textContent = `Ciao ${me}`;
     $('#whoButtons').innerHTML = AUTHORS.map((a) =>
-      `<button type="button" class="who-btn a-${a.toLowerCase()} ${a === me ? 'active' : ''}" data-who="${a}" aria-pressed="${a === me}">${a}</button>`).join('');
+      `<button type="button" class="who-btn a-${a.toLowerCase()} ${a === me ? 'active' : ''}" data-who="${a}" aria-pressed="${a === me}"><span class="who-avatar">${a[0]}</span><span class="who-name">${a}</span></button>`).join('');
   }
 
   function renderLegend() {
     $('#legend').innerHTML = Object.entries(TYPES).map(([k, t]) =>
-      `<span class="legend-item"><i class="dot type-${k}"></i>${esc(t.label)}</span>`).join('');
+      `<span class="chip type-${k}">${t.icon} ${esc(t.label)}</span>`).join('');
   }
 
-  /* ---------- Calendario ---------- */
-  function renderCalendar() {
-    const [y, m] = month.split('-').map(Number);
-    $('#monthTitle').textContent = `${MONTHS[m - 1]} ${y}`;
-    const first = new Date(y, m - 1, 1);
-    const start = new Date(first);
-    start.setDate(1 - ((first.getDay() + 6) % 7));
+  /* ---------- Oggi in primo piano ---------- */
+  function renderHero(map) {
     const today = todayIso();
-    const byDate = {};
-    for (const n of notes) (byDate[n.date] = byDate[n.date] || []).push(n);
-
-    let html = '';
-    for (let i = 0; i < 42; i++) {
-      const d = new Date(start);
-      d.setDate(start.getDate() + i);
-      const key = iso(d);
-      const list = sortNotes(byDate[key] || []);
-      const out = d.getMonth() !== m - 1;
-      if (i === 35 && out) break; // niente sesta riga vuota
-      const shown = list.slice(0, 3).map((n) =>
-        `<span class="mini type-${esc(n.type)} ${n.done ? 'is-done' : ''}"><b class="ini a-${esc(n.author.toLowerCase())}">${esc(n.author[0])}</b>${esc(n.title || n.text || TYPES[n.type].short)}</span>`).join('');
-      const more = list.length > 3 ? `<span class="more">+${list.length - 3}</span>` : '';
-      const dots = list.map((n) => `<i class="dot type-${esc(n.type)}"></i>`).join('');
-      html += `<button type="button" class="cell ${out ? 'out' : ''} ${key === today ? 'today' : ''} ${key === selected ? 'sel' : ''}" data-date="${key}" aria-label="${d.getDate()} ${MONTHS[d.getMonth()]}: ${list.length} note">
-        <span class="num">${d.getDate()}</span>
-        <span class="minis">${shown}${more}</span>
-        <span class="dots">${dots}</span>
-      </button>`;
-    }
-    $('#calGrid').innerHTML = html;
+    const d = toDate(today);
+    const list = map[today] || [];
+    const tiles = list.map((n) => `
+      <article class="tile type-${esc(n.type)} ${n.done ? 'is-done' : ''}" data-id="${esc(n.id)}" tabindex="0">
+        <div class="tile-head">${typeTag(n)}${n.time ? `<span class="tile-time">${esc(n.time)}</span>` : ''}</div>
+        <div class="tile-body">
+          ${n.title ? `<h4>${esc(n.title)}</h4>` : ''}
+          ${n.text ? `<p class="note-text">${esc(n.text)}</p>` : ''}
+          ${linkHtml(n)}
+        </div>
+        <div class="tile-foot">${authorTag(n)}</div>
+      </article>`).join('');
+    $('#todayHero').innerHTML = `
+      <div class="hero-date">
+        <span class="k">Oggi</span>
+        <span class="d">${d.getDate()}</span>
+        <span class="m">${WD_LONG[d.getDay()]} · ${MONTHS[d.getMonth()]}</span>
+      </div>
+      <div class="hero-tiles">
+        ${tiles}
+        <button type="button" class="tile tile-add" data-add="${today}">
+          <span class="plus">+</span>
+          <span>${list.length ? 'Aggiungi un\'altra nota' : 'Nessuna nota oggi.<br>Aggiungi la prima'}</span>
+        </button>
+      </div>`;
   }
 
-  function renderDay() {
-    $('#dayWeekday').textContent = weekday(selected).toUpperCase() + (selected === todayIso() ? ' · OGGI' : '');
-    $('#dayTitle').textContent = longDate(selected);
-    const list = notesOn(selected);
-    $('#dayNotes').innerHTML = list.length
-      ? list.map((n) => noteCard(n, false)).join('')
-      : '<p class="empty">Nessuna nota in questo giorno.<br>Premi <b>+ Nota</b> per aggiungerne una.</p>';
+  /* ---------- Riepilogo ---------- */
+  function renderOverview() {
+    const today = todayIso();
+    const from = addDays(today, -6);
+    const week = notes.filter((n) => n.date >= from && n.date <= today);
+    const metrics = [
+      ['uscita', 'Uscite pubblicate', week.filter((n) => n.type === 'uscita').length, 'Negli ultimi 7 giorni', '<path d="m9 7 8 5-8 5z"/><rect x="3" y="4" width="18" height="16" rx="3"/>'],
+      ['video', 'Video registrati', week.filter((n) => n.type === 'video').length, 'Negli ultimi 7 giorni', '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/>'],
+      ['idea', 'Idee da fare', notes.filter((n) => n.type === 'idea' && !n.done).length, 'Ancora aperte', '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>'],
+      ['me', `Note di ${me}`, week.filter((n) => n.author === me).length, 'Negli ultimi 7 giorni', '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>']
+    ];
+    $('#weekOverview').innerHTML = metrics.map(([k, label, value, caption, path]) =>
+      `<article class="metric metric-${k}"><div class="metric-top"><span>${esc(label)}</span><span class="metric-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg></span></div><strong>${value}</strong><small>${caption}</small></article>`
+    ).join('');
+  }
+
+  /* ---------- Giorni, scendendo ---------- */
+  function renderCalendar(map) {
+    const today = todayIso();
+    let from = mondayOf(today);
+    if (view.showPast) {
+      const firstNote = notes.reduce((m, n) => (n.date < m ? n.date : m), today);
+      from = mondayOf(firstNote < addDays(today, -60) ? addDays(today, -60) : firstNote);
+    }
+    const to = addDays(today, Number(view.daysAhead) || 60);
+
+    const weeks = [];
+    for (let day = from, i = 0; day <= to; day = addDays(day, 1), i++) {
+      const mon = mondayOf(day);
+      let w = weeks[weeks.length - 1];
+      if (!w || w.monday !== mon) { w = { monday: mon, days: [] }; weeks.push(w); }
+      w.days.push(day);
+    }
+
+    $('#calendar').innerHTML = weeks.map((w, wi) => {
+      const counts = { uscita: 0, video: 0, idea: 0 };
+      w.days.forEach((day) => (map[day] || []).forEach((n) => { counts[n.type] = (counts[n.type] || 0) + 1; }));
+      const idx = Math.round((toDate(w.monday) - toDate('2026-01-05')) / (7 * 86400000));
+      return `
+      <section class="week w${((idx % 4) + 4) % 4}">
+        <header class="week-head">
+          <div class="week-title"><span class="week-bar"></span><h3>${weekRange(w.monday)}</h3></div>
+          <div class="week-meta">
+            ${Object.entries(counts).filter(([, c]) => c).map(([k, c]) => `<span class="chip type-${k}">${c} ${esc(k === 'uscita' ? (c === 1 ? 'uscita' : 'uscite') : k === 'video' ? (c === 1 ? 'video' : 'video') : (c === 1 ? 'idea' : 'idee'))}</span>`).join('')}
+          </div>
+        </header>
+        <div class="grid-head"><div>Giorno</div><div>Annotazioni</div></div>
+        ${w.days.map((day) => rowHtml(day, map[day] || [], today)).join('')}
+      </section>`;
+    }).join('');
+  }
+
+  function rowHtml(day, list, today) {
+    const d = toDate(day);
+    const wd = d.getDay();
+    return `
+      <div class="drow${day === today ? ' today' : ''}${day < today ? ' past' : ''}${wd === 0 || wd === 6 ? ' weekend' : ''}" id="d-${day}">
+        <div class="c-day">
+          <div class="day-id"><span class="dnum">${d.getDate()}</span><span class="dname">${WD_SHORT[wd]}</span></div>
+          ${day === today ? '<span class="today-badge">Oggi</span>' : ''}
+        </div>
+        <div class="c-notes">
+          ${list.map((n) => noteCard(n, false)).join('')}
+          <button type="button" class="add-note" data-add="${day}" aria-label="Aggiungi nota al ${longDate(day)}">+ nota</button>
+        </div>
+      </div>`;
   }
 
   /* ---------- Elenco ---------- */
   function renderFilters() {
     $('#typeFilter').innerHTML = Object.entries(TYPES).map(([k, t]) =>
-      `<button type="button" class="chip type-${k} ${filters.types.has(k) ? 'on' : ''}" data-type="${k}" aria-pressed="${filters.types.has(k)}">${t.icon} ${esc(t.short)}</button>`).join('');
+      `<button type="button" class="chip-btn type-${k} ${filters.types.has(k) ? 'on' : ''}" data-type="${k}" aria-pressed="${filters.types.has(k)}">${t.icon} ${esc(t.short)}</button>`).join('');
   }
 
   function renderList() {
@@ -177,12 +261,8 @@
     ), filters.period !== 'future');
 
     $('#listCount').textContent = list.length === 1 ? '1 nota' : `${list.length} note`;
-    if (!list.length) {
-      $('#list').innerHTML = '<p class="empty card">Nessuna nota con questi filtri.</p>';
-      return;
-    }
-    let html = '';
-    let group = '';
+    if (!list.length) { $('#list').innerHTML = '<p class="empty card">Nessuna nota con questi filtri.</p>'; return; }
+    let html = '', group = '';
     for (const n of list) {
       const g = n.date.slice(0, 7);
       if (g !== group) {
@@ -197,9 +277,11 @@
   }
 
   function renderAll() {
-    renderWho();
-    renderCalendar();
-    renderDay();
+    const map = byDate();
+    applyTheme();
+    renderHero(map);
+    renderOverview();
+    renderCalendar(map);
     renderFilters();
     renderList();
   }
@@ -219,13 +301,13 @@
     f.reset();
     formType = note ? note.type : 'uscita';
     formAuthor = note ? note.author : me;
-    f.date.value = note ? note.date : (date || selected);
+    f.date.value = note ? note.date : (date || todayIso());
     f.time.value = note ? note.time || '' : '';
     f.title.value = note ? note.title || '' : '';
     f.text.value = note ? note.text || '' : '';
     f.link.value = note ? note.link || '' : '';
     f.done.checked = Boolean(note && note.done);
-    $('#formTitle').textContent = note ? 'Modifica nota' : 'Nuova nota';
+    $('#formTitle').textContent = note ? 'Modifica nota' : `Nuova nota · ${longDate(f.date.value)}`;
     $('#deleteNote').hidden = !note;
     $('#formError').hidden = true;
     $('#formMeta').textContent = note
@@ -238,21 +320,15 @@
   }
 
   function closeForm() { $('#noteDialog').close(); editing = null; }
-
   function formError(msg) { const el = $('#formError'); el.textContent = msg; el.hidden = false; }
 
   async function submitForm(e) {
     e.preventDefault();
     const f = $('#noteForm');
     const body = {
-      type: formType,
-      author: formAuthor,
-      editor: me,
-      date: f.date.value,
-      time: f.time.value,
-      title: f.title.value.trim(),
-      text: f.text.value.trim(),
-      link: f.link.value.trim(),
+      type: formType, author: formAuthor, editor: me,
+      date: f.date.value, time: f.time.value,
+      title: f.title.value.trim(), text: f.text.value.trim(), link: f.link.value.trim(),
       done: formType === 'idea' && f.done.checked
     };
     if (!body.date) return formError('Scegli una data.');
@@ -261,11 +337,8 @@
     btn.disabled = true;
     setStatus('Salvataggio…', 'pending');
     try {
-      const json = editing
-        ? await api('PUT', '/api/notes/' + encodeURIComponent(editing.id), body)
-        : await api('POST', '/api/notes', body);
-      selected = json.note.date;
-      month = selected.slice(0, 7);
+      if (editing) await api('PUT', '/api/notes/' + encodeURIComponent(editing.id), body);
+      else await api('POST', '/api/notes', body);
       closeForm();
       await load(true);
     } catch (err) {
@@ -291,25 +364,23 @@
   }
 
   /* ---------- Eventi ---------- */
-  function shiftMonth(n) {
-    const [y, m] = month.split('-').map(Number);
-    const d = new Date(y, m - 1 + n, 1);
-    month = iso(d).slice(0, 7);
-    renderCalendar();
-  }
-
-  function openNoteFrom(e) {
+  function onContentClick(e) {
     if (e.target.closest('a')) return;
-    const card = e.target.closest('.note');
+    const add = e.target.closest('[data-add]');
+    if (add) { openForm(null, add.dataset.add); return; }
+    const card = e.target.closest('[data-id]');
     if (!card) return;
     const n = notes.find((x) => x.id === card.dataset.id);
     if (n) openForm(n);
   }
 
+  function saveView() { try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)); } catch (e) { /* ignora */ } }
+
   function bind() {
     $$('.tab').forEach((t) => t.addEventListener('click', () => {
       $$('.tab').forEach((x) => x.classList.toggle('active', x === t));
       $$('.panel').forEach((p) => { p.hidden = p.id !== 'tab-' + t.dataset.tab; });
+      window.scrollTo({ top: 0 });
     }));
 
     $('#whoButtons').addEventListener('click', (e) => {
@@ -317,30 +388,22 @@
       if (!b) return;
       me = b.dataset.who;
       try { localStorage.setItem(ME_KEY, me); } catch (er) { /* ignora */ }
-      renderWho();
+      renderAll();
     });
 
-    $('#prevMonth').addEventListener('click', () => shiftMonth(-1));
-    $('#nextMonth').addEventListener('click', () => shiftMonth(1));
-    $('#goToday').addEventListener('click', () => { selected = todayIso(); month = selected.slice(0, 7); renderCalendar(); renderDay(); });
-
-    $('#calGrid').addEventListener('click', (e) => {
-      const c = e.target.closest('.cell');
-      if (!c) return;
-      if (c.dataset.date === selected && window.matchMedia('(min-width: 900px)').matches) { openForm(null, selected); return; }
-      selected = c.dataset.date;
-      if (selected.slice(0, 7) !== month) month = selected.slice(0, 7);
-      renderCalendar();
-      renderDay();
-      if (!window.matchMedia('(min-width: 900px)').matches) $('.day-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('#showPast').checked = Boolean(view.showPast);
+    $('#daysAhead').value = String(view.daysAhead);
+    $('#showPast').addEventListener('change', (e) => { view.showPast = e.target.checked; saveView(); renderCalendar(byDate()); });
+    $('#daysAhead').addEventListener('change', (e) => { view.daysAhead = Number(e.target.value); saveView(); renderCalendar(byDate()); });
+    $('#goToday').addEventListener('click', () => {
+      const row = document.getElementById('d-' + todayIso());
+      if (row) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
 
-    $('#addOnDay').addEventListener('click', () => openForm(null, selected));
+    $('main').addEventListener('click', onContentClick);
     $('#addFromList').addEventListener('click', () => openForm(null, todayIso()));
-    $('#dayNotes').addEventListener('click', openNoteFrom);
-    $('#list').addEventListener('click', openNoteFrom);
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('note')) openNoteFrom(e);
+      if (e.key === 'Enter' && e.target.matches && e.target.matches('[data-id]')) onContentClick(e);
     });
 
     $('#typeFilter').addEventListener('click', (e) => {

@@ -10,72 +10,76 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body class="theme-monica">
   <header class="top">
     <div class="top-inner">
       <div class="brand">
         <div class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="24" height="22" rx="5"/><path d="M10 3v6M22 3v6M4 13h24M10 19h8M10 23h5"/></svg></div>
-        <div>
-          <span class="brand-kicker">TRA LE RIGHE</span>
-          <h1>Agenda</h1>
-        </div>
+        <div><span class="brand-kicker">TRA LE RIGHE</span><h1>Agenda di coppia</h1></div>
       </div>
-      <div class="top-right">
-        <div class="who" role="group" aria-label="Chi sta scrivendo">
-          <span class="who-label">Scrivo come</span>
-          <div id="whoButtons" class="who-buttons"></div>
-        </div>
-        <span id="saveState" class="save" role="status" aria-live="polite"><i></i><b>Caricamento…</b></span>
-      </div>
+      <span id="saveState" class="save" role="status" aria-live="polite"><i></i><b>Caricamento…</b></span>
     </div>
-    <nav class="tabs" role="tablist">
-      <button class="tab active" data-tab="calendario" role="tab">Calendario</button>
-      <button class="tab" data-tab="elenco" role="tab">Elenco</button>
+
+    <nav class="tabs" role="tablist"><span class="nav-caption">WORKSPACE</span>
+      <button class="tab active" data-tab="agenda" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18M8 15h2m4 0h2"/></svg>Agenda</button>
+      <button class="tab" data-tab="elenco" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2" fill="currentColor"/><circle cx="4.5" cy="12" r="1.2" fill="currentColor"/><circle cx="4.5" cy="18" r="1.2" fill="currentColor"/></svg>Tutte le note</button>
     </nav>
+
+    <div class="who" role="group" aria-label="Chi sta scrivendo">
+      <span class="who-label">SCRIVO COME</span>
+      <div id="whoButtons" class="who-buttons"></div>
+    </div>
   </header>
 
   <div id="errorBanner" class="error-banner" hidden></div>
 
   <main>
-    <!-- CALENDARIO -->
-    <section id="tab-calendario" class="panel">
-      <div class="cal-layout">
-        <div class="card cal-card">
-          <div class="cal-head">
-            <button class="ctrl icon-btn" id="prevMonth" aria-label="Mese precedente">‹</button>
-            <h2 id="monthTitle"></h2>
-            <button class="ctrl icon-btn" id="nextMonth" aria-label="Mese successivo">›</button>
-            <button class="ctrl" id="goToday">Oggi</button>
-          </div>
-          <div class="legend" id="legend"></div>
-          <div class="cal-grid cal-weekdays">
-            <span>Lun</span><span>Mar</span><span>Mer</span><span>Gio</span><span>Ven</span><span>Sab</span><span>Dom</span>
-          </div>
-          <div class="cal-grid" id="calGrid"></div>
+    <!-- AGENDA -->
+    <section id="tab-agenda" class="panel">
+      <div class="page-heading">
+        <div>
+          <span class="eyebrow">IL VOSTRO SPAZIO CREATIVO</span>
+          <h2 id="greeting">Ciao Monica</h2>
+          <p>Annotate uscite, video registrati e idee, giorno per giorno.</p>
         </div>
-
-        <aside class="card day-card">
-          <div class="day-head">
-            <div>
-              <span class="eyebrow" id="dayWeekday"></span>
-              <h2 id="dayTitle"></h2>
-            </div>
-            <button class="ctrl primary" id="addOnDay">+ Nota</button>
-          </div>
-          <div id="dayNotes" class="note-list"></div>
-        </aside>
+        <span class="workspace-label"><span></span> YouTube · Tra le Righe</span>
       </div>
+
+      <div id="todayHero" class="hero"></div>
+      <div id="weekOverview" class="week-overview" aria-label="Riepilogo"></div>
+
+      <div class="calendar-heading"><h2>I prossimi giorni</h2><p>Scorri verso il basso per vedere i giorni successivi. Tocca una nota per modificarla.</p></div>
+      <div class="toolbar">
+        <div class="legend" id="legend"></div>
+        <div class="controls">
+          <label class="switch"><input type="checkbox" id="showPast"><span></span> Giorni passati</label>
+          <select id="daysAhead" class="ctrl" aria-label="Quanti giorni mostrare">
+            <option value="30">30 giorni</option>
+            <option value="60" selected>60 giorni</option>
+            <option value="90">90 giorni</option>
+            <option value="180">180 giorni</option>
+          </select>
+          <button id="goToday" class="ctrl primary">Oggi</button>
+        </div>
+      </div>
+
+      <div id="calendar" class="calendar"></div>
     </section>
 
     <!-- ELENCO -->
     <section id="tab-elenco" class="panel" hidden>
+      <div class="page-heading">
+        <div>
+          <span class="eyebrow">ARCHIVIO</span>
+          <h2>Tutte le note</h2>
+          <p>Cerca e filtra tutto quello che avete annotato.</p>
+        </div>
+      </div>
       <div class="card filters">
         <input id="search" type="search" placeholder="Cerca nei titoli e nelle note…" aria-label="Cerca">
         <div class="filter-row">
           <div class="chips" id="typeFilter"></div>
-          <select id="authorFilter" class="ctrl" aria-label="Filtra per autrice">
-            <option value="">Tutte e due</option>
-          </select>
+          <select id="authorFilter" class="ctrl" aria-label="Filtra per autrice"><option value="">Tutte e due</option></select>
           <select id="periodFilter" class="ctrl" aria-label="Periodo">
             <option value="all">Tutte le date</option>
             <option value="past">Passate e oggi</option>
@@ -104,12 +108,12 @@
       </fieldset>
 
       <div class="field-row">
-        <label class="field">Data<input type="date" name="date" required></label>
+        <label class="field"><span>Data</span><input type="date" name="date" required></label>
         <label class="field"><span>Ora <span class="muted">(facoltativa)</span></span><input type="time" name="time"></label>
       </div>
 
-      <label class="field">Titolo<input type="text" name="title" maxlength="200" placeholder="Es. Episodio 3 – Le sette lettere"></label>
-      <label class="field">Note<textarea name="text" rows="5" maxlength="5000" placeholder="Com'è andata, cosa cambiare, idee…"></textarea></label>
+      <label class="field"><span>Titolo</span><input type="text" name="title" maxlength="200" placeholder="Es. Episodio 3 – Le sette lettere"></label>
+      <label class="field"><span>Note</span><textarea name="text" rows="5" maxlength="5000" placeholder="Com'è andata, cosa cambiare, idee…"></textarea></label>
       <label class="field"><span>Link <span class="muted">(facoltativo)</span></span><input type="url" name="link" maxlength="500" placeholder="https://youtube.com/…"></label>
 
       <div class="field-row">
