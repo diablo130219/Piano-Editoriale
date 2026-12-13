@@ -10,7 +10,8 @@ const AGENDA_ID = process.env.AGENDA_ID || 'agenda';
 const TABLE = 'planner_state';
 
 const AUTHORS = ['Monica', 'Giulia'];
-const TYPES = ['uscita', 'video', 'idea'];
+const TYPES = ['uscita', 'video', 'idea', 'creare'];
+const DONE_TYPES = ['idea', 'creare']; // si possono spuntare come fatte
 
 const supabase = SUPABASE_URL && SUPABASE_KEY
   ? createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } })
@@ -81,7 +82,7 @@ function clean(input, base) {
     text: clip(src.text, 5000),
     link: clip(src.link, 500),
     author: src.author,
-    done: src.type === 'idea' ? Boolean(src.done) : false,
+    done: DONE_TYPES.includes(src.type) ? Boolean(src.done) : false,
     createdAt: base ? base.createdAt : new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     updatedBy: AUTHORS.includes(input && input.editor) ? input.editor : src.author

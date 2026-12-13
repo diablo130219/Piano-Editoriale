@@ -27,13 +27,19 @@ const { app } = require('../server');
     r = await call('POST', '/api/notes', { date: '2026-12-13', type: 'idea', author: 'Giulia' });
     assert.strictEqual(r.status, 400);
 
+    r = await call('POST', '/api/notes', { date: '2026-12-15', type: 'creare', author: 'Giulia', title: 'Thumbnail', done: true });
+    assert.strictEqual(r.status, 201);
+    assert.strictEqual(r.json.note.done, true);
+    r = await call('POST', '/api/notes', { date: '2026-12-15', type: 'uscita', author: 'Giulia', title: 'x', done: true });
+    assert.strictEqual(r.json.note.done, false);
+
     // due salvataggi contemporanei non si cancellano a vicenda
     await Promise.all([
       call('POST', '/api/notes', { date: '2026-12-14', type: 'idea', author: 'Giulia', title: 'A' }),
       call('POST', '/api/notes', { date: '2026-12-14', type: 'video', author: 'Monica', title: 'B' })
     ]);
     r = await call('GET', '/api/notes');
-    assert.strictEqual(r.json.notes.length, 3);
+    assert.strictEqual(r.json.notes.length, 5);
 
     r = await call('PUT', '/api/notes/' + id, { title: 'Ep. 1 – modificato', editor: 'Giulia' });
     assert.strictEqual(r.json.note.title, 'Ep. 1 – modificato');
@@ -42,7 +48,7 @@ const { app } = require('../server');
 
     r = await call('DELETE', '/api/notes/' + id);
     r = await call('GET', '/api/notes');
-    assert.strictEqual(r.json.notes.length, 2);
+    assert.strictEqual(r.json.notes.length, 4);
     r = await call('PUT', '/api/notes/' + id, { title: 'x' });
     assert.strictEqual(r.status, 404);
 

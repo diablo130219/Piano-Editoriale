@@ -7,9 +7,10 @@
 
   const AUTHORS = ['Monica', 'Giulia'];
   const TYPES = {
-    uscita: { label: 'Uscita pubblicata', short: 'Uscita', icon: '▶' },
-    video: { label: 'Video registrato', short: 'Video fatto', icon: '●' },
-    idea: { label: 'Idea / da fare', short: 'Idea', icon: '✦' }
+    uscita: { label: 'Uscita pubblicata', short: 'Uscita', icon: '▶', one: 'uscita', many: 'uscite' },
+    video: { label: 'Video registrato', short: 'Video fatto', icon: '●', one: 'video', many: 'video' },
+    idea: { label: 'Idea', short: 'Idea', icon: '✦', one: 'idea', many: 'idee', done: 'realizzata', check: 'Idea già realizzata' },
+    creare: { label: 'Da creare', short: 'Creare', icon: '✎', one: 'da creare', many: 'da creare', done: 'fatto', check: 'Già creato' }
   };
   const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
   const WD_LONG = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -118,7 +119,7 @@
   }
   function typeTag(n) {
     const t = TYPES[n.type] || TYPES.idea;
-    return `<span class="tag type-${esc(n.type)}">${t.icon} ${esc(t.short)}${n.type === 'idea' && n.done ? ' · fatta' : ''}</span>`;
+    return `<span class="tag type-${esc(n.type)}">${t.icon} ${esc(t.short)}${t.done && n.done ? ' · ' + t.done : ''}</span>`;
   }
   function authorTag(n) {
     return `<span class="author a-${esc(n.author.toLowerCase())}" title="Scritta da ${esc(n.author)}"><b>${esc(n.author[0])}</b>${esc(n.author)}</span>`;
@@ -206,7 +207,7 @@
     const start = new Date(y, m - 1, 1 - ((first.getDay() + 6) % 7));
     const today = todayIso();
     let html = '';
-    const counts = { uscita: 0, video: 0, idea: 0 };
+    const counts = { uscita: 0, video: 0, idea: 0, creare: 0 };
     for (let i = 0; i < 42; i++) {
       const d = new Date(start);
       d.setDate(start.getDate() + i);
@@ -226,7 +227,7 @@
     }
     $('#monthGrid').innerHTML = html;
     $('#monthFoot').innerHTML = Object.entries(TYPES).map(([k, t]) =>
-      `<span class="mcount"><i class="dot type-${k}"></i><b>${counts[k] || 0}</b> ${esc(k === 'uscita' ? 'uscite' : k === 'video' ? 'video' : 'idee')}</span>`).join('');
+      `<span class="mcount"><i class="dot type-${k}"></i><b>${counts[k] || 0}</b> ${esc(counts[k] === 1 ? TYPES[k].one : TYPES[k].many)}</span>`).join('');
   }
 
   /* Porta la lista dei giorni al giorno scelto nel mese */
@@ -256,7 +257,8 @@
     const metrics = [
       ['uscita', 'Uscite pubblicate', week.filter((n) => n.type === 'uscita').length, 'Negli ultimi 7 giorni', '<path d="m9 7 8 5-8 5z"/><rect x="3" y="4" width="18" height="16" rx="3"/>'],
       ['video', 'Video registrati', week.filter((n) => n.type === 'video').length, 'Negli ultimi 7 giorni', '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/>'],
-      ['idea', 'Idee da fare', notes.filter((n) => n.type === 'idea' && !n.done).length, 'Ancora aperte', '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>'],
+      ['creare', 'Da creare', notes.filter((n) => n.type === 'creare' && !n.done).length, 'Ancora da fare', '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4M4 20l3-1"/>'],
+      ['idea', 'Idee', notes.filter((n) => n.type === 'idea' && !n.done).length, 'Ancora da realizzare', '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>'],
       ['me', `Note di ${me}`, week.filter((n) => n.author === me).length, 'Negli ultimi 7 giorni', '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>']
     ];
     $('#weekOverview').innerHTML = metrics.map(([k, label, value, caption, path]) =>
@@ -283,7 +285,7 @@
     }
 
     $('#calendar').innerHTML = weeks.map((w, wi) => {
-      const counts = { uscita: 0, video: 0, idea: 0 };
+      const counts = { uscita: 0, video: 0, idea: 0, creare: 0 };
       w.days.forEach((day) => (map[day] || []).forEach((n) => { counts[n.type] = (counts[n.type] || 0) + 1; }));
       const idx = Math.round((toDate(w.monday) - toDate('2026-01-05')) / (7 * 86400000));
       return `
@@ -291,7 +293,7 @@
         <header class="week-head">
           <div class="week-title"><span class="week-bar"></span><h3>${weekRange(w.monday)}</h3></div>
           <div class="week-meta">
-            ${Object.entries(counts).filter(([, c]) => c).map(([k, c]) => `<span class="chip type-${k}">${c} ${esc(k === 'uscita' ? (c === 1 ? 'uscita' : 'uscite') : k === 'video' ? (c === 1 ? 'video' : 'video') : (c === 1 ? 'idea' : 'idee'))}</span>`).join('')}
+            ${Object.entries(counts).filter(([, c]) => c).map(([k, c]) => `<span class="chip type-${k}">${c} ${esc(c === 1 ? TYPES[k].one : TYPES[k].many)}</span>`).join('')}
           </div>
         </header>
         <div class="grid-head"><div>Giorno</div><div>Annotazioni</div></div>
@@ -329,7 +331,7 @@
       filters.types.has(n.type) &&
       (!filters.author || n.author === filters.author) &&
       (filters.period === 'all' || (filters.period === 'past' ? n.date <= today : n.date >= today)) &&
-      (!filters.hideDone || !(n.type === 'idea' && n.done)) &&
+      (!filters.hideDone || !(TYPES[n.type] && TYPES[n.type].done && n.done)) &&
       (!q || `${n.title} ${n.text} ${n.link}`.toLowerCase().includes(q))
     ), filters.period !== 'future');
 
@@ -397,7 +399,8 @@
       `<button type="button" class="seg type-${k} ${k === formType ? 'on' : ''}" data-ftype="${k}" aria-pressed="${k === formType}">${t.icon} ${esc(t.label)}</button>`).join('');
     $('#authorChoice').innerHTML = AUTHORS.map((a) =>
       `<button type="button" class="seg a-${a.toLowerCase()} ${a === formAuthor ? 'on' : ''}" data-fauthor="${a}" aria-pressed="${a === formAuthor}">${a}</button>`).join('');
-    $('#doneWrap').hidden = formType !== 'idea';
+    $('#doneWrap').hidden = !TYPES[formType].done;
+    if (TYPES[formType].done) $('#doneLabel').textContent = TYPES[formType].check;
     renderTimeHelp();
   }
 
@@ -437,7 +440,7 @@
       type: formType, author: formAuthor, editor: me,
       date: f.date.value, time: f.time.value,
       title: f.title.value.trim(), text: f.text.value.trim(), link: f.link.value.trim(),
-      done: formType === 'idea' && f.done.checked
+      done: Boolean(TYPES[formType].done) && f.done.checked
     };
     if (!body.date) return formError('Scegli una data.');
     if (!body.title && !body.text) return formError('Scrivi almeno un titolo o una nota.');

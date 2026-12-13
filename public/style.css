@@ -10,6 +10,7 @@
   --uscita: #2f8a5f; --uscita-soft: #e4f3ea;
   --video: #3f6fc4;  --video-soft: #e7eefb;
   --idea: #7651af;   --idea-soft: #f0e9fb;
+  --creare: #2f7f86; --creare-soft: #e0f0f0;
 
   /* chi scrive */
   --monica: #a8692e; --monica-soft: #f6ebdd;
@@ -426,6 +427,7 @@ main { padding: 20px 14px; max-width: 1510px; }
   --uscita: #557a5b; --uscita-soft: #e5eee1;
   --video: #3e5c84;  --video-soft: #e3eaf3;
   --idea: #7b4f79;   --idea-soft: #f1e5ef;
+  --creare: #2c7a7b; --creare-soft: #dff0ee;
 
   --monica: #9c6230; --monica-soft: #f3e6d6;
   --giulia: #b84a73; --giulia-soft: #f8e4ec;
@@ -604,3 +606,15 @@ img.logo {
   img.logo { width: 96px; height: 96px; }
   .brand-kicker { white-space: nowrap; }
 }
+
+/* ---- Tipo "Da creare" ---- */
+.dot.type-creare { background: var(--creare); }
+.tile.type-creare { border-top-color: var(--creare); }
+.tile.type-creare::before { background: var(--creare); }
+.metric-creare .metric-icon { background: var(--creare-soft); color: var(--creare); }
+.chip.type-creare, .tag.type-creare, .chip-btn.on.type-creare { background: var(--creare-soft); color: var(--creare); }
+.note.type-creare { border-left-color: var(--creare); }
+.seg.on.type-creare { background: var(--creare-soft); color: var(--creare); border-color: var(--creare); }
+.week-overview { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1250px) { .week-overview { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .week-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); } .metric-me { grid-column: 1 / -1; } }
