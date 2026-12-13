@@ -13,22 +13,3 @@ services:
         sync: false
       - key: NODE_VERSION
         value: "20"
-      # Notifiche con l'app ntfy: nome segreto del canale di ognuna
-      - key: NTFY_MONICA_TOPIC
-        sync: false
-      - key: NTFY_GIULIA_TOPIC
-        sync: false
-      # Notifiche WhatsApp (CallMeBot): numero con +39 e chiave ricevuta dal bot
-      - key: WA_MONICA_PHONE
-        sync: false
-      - key: WA_MONICA_KEY
-        sync: false
-      - key: WA_GIULIA_PHONE
-        sync: false
-      - key: WA_GIULIA_KEY
-        sync: false
-      # Chiave per /api/cron (la stessa da mettere nell'indirizzo su cron-job.org)
-      - key: CRON_SECRET
-        sync: false
-      - key: APP_URL
-        value: https://piano-editoriale.onrender.com

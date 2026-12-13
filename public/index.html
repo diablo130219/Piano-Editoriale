@@ -30,17 +30,10 @@
 
     <nav class="tabs" role="tablist"><span class="nav-caption">WORKSPACE</span>
       <button class="tab active" data-tab="agenda" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18M8 15h2m4 0h2"/></svg>Agenda</button>
-      <button class="tab" data-tab="bacheca" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg>Bacheca</button>
       <button class="tab" data-tab="miniserie" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg>Miniserie</button>
     </nav>
 
     <a class="backup-link" href="/api/export" download title="Scarica una copia di tutte le note e le miniserie"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>Scarica copia</a>
-
-    <div class="wa-box" id="waBox">
-      <div class="wa-head"><span class="wa-icon" aria-hidden="true">🔔</span> Notifiche sul telefono</div>
-      <div class="wa-people" id="waPeople"></div>
-      <button type="button" class="wa-test" id="waTest">Invia una prova</button>
-    </div>
 
     <div class="who" role="group" aria-label="Chi sta scrivendo">
       <span class="who-label">SCRIVO COME</span>
@@ -97,24 +90,6 @@
       <div id="calendar" class="calendar"></div>
     </section>
 
-    <!-- BACHECA -->
-    <section id="tab-bacheca" class="panel" hidden>
-      <div class="page-heading">
-        <div>
-          <span class="hand-kicker">la bacheca</span>
-          <h2>A che punto siamo</h2>
-          <p>Ogni video passa da una colonna all'altra: trascinalo o usa le frecce.</p>
-        </div>
-      </div>
-      <div class="toolbar">
-        <div class="chips" id="boardFilter"></div>
-        <div class="controls">
-          <button class="ctrl primary" id="addToBoard">+ Nuova idea</button>
-        </div>
-      </div>
-      <div id="board" class="board"></div>
-    </section>
-
     <!-- MINISERIE -->
     <section id="tab-miniserie" class="panel" hidden>
       <div class="page-heading">
@@ -164,9 +139,6 @@
       <label class="field"><span>Link <span class="muted">(facoltativo)</span></span><input type="url" name="link" maxlength="500" placeholder="https://youtube.com/…"></label>
 
       <div class="field-row">
-        <label class="field"><span>Fase <span class="muted">(bacheca)</span></span>
-          <select name="stage" id="stageSelect"></select>
-        </label>
         <fieldset class="field">
           <legend>Tocca a</legend>
           <div class="segmented" id="assigneeChoice"></div>

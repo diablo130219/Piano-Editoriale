@@ -6,7 +6,7 @@
   "type": "commonjs",
   "scripts": {
     "start": "node server.js",
-    "test": "node tests/agenda.test.js && node tests/notifiche.test.js"
+    "test": "node tests/agenda.test.js"
   },
   "engines": {
     "node": ">=18"

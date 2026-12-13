@@ -2,13 +2,11 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const { createClient } = require('@supabase/supabase-js');
-const wa = require('./notifiche');
 
 const PORT = process.env.PORT || 3000;
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
 const SUPABASE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 const AGENDA_ID = process.env.AGENDA_ID || 'agenda';
-const CRON_SECRET = (process.env.CRON_SECRET || '').trim(); // chiave per /api/cron (facoltativa)
 const TABLE = 'planner_state';
 
 const AUTHORS = ['Monica', 'Giulia'];
@@ -172,27 +170,6 @@ const COLLECTIONS = {
 /* Dati da mostrare (senza la memoria interna degli invii) */
 function publicState(state) { const { sent, ...rest } = state; return rest; }
 
-/* ---------- Promemoria WhatsApp: controlla cosa inviare adesso ---------- */
-let ticking = false;
-async function tick() {
-  if (!wa.anyConfigured() || ticking) return { inviati: 0 };
-  ticking = true;
-  try {
-    const messages = await exclusive(async () => {
-      const state = await readState();
-      const before = JSON.stringify(state.sent);
-      const { out, sent } = wa.plan(state);
-      state.sent = sent;
-      if (out.length || JSON.stringify(sent) !== before) await writeState(state);
-      return out;
-    });
-    messages.forEach((m) => wa.send(m.to, m.text, m.opts));
-    return { inviati: messages.length };
-  } finally {
-    ticking = false;
-  }
-}
-
 function fail(res, err, what) {
   console.error(err);
   res.status(500).json({ error: what, detail: describe(err) });
@@ -216,7 +193,7 @@ app.get('/api/config', (req, res) => res.json({ authors: AUTHORS, types: TYPES, 
 /* Tutti i dati insieme: note, miniserie e banca */
 app.get('/api/data', async (req, res) => {
   try {
-    res.json(Object.assign(publicState(await readState()), { database: Boolean(supabase), whatsapp: wa.configured() }));
+    res.json(Object.assign(publicState(await readState()), { database: Boolean(supabase) }));
   } catch (err) { fail(res, err, 'Errore nel leggere i dati'); }
 });
 
@@ -255,7 +232,6 @@ app.post('/api/notes/bulk', async (req, res) => {
       return state.series;
     });
     res.status(201).json({ notes: items, database: Boolean(supabase) });
-    wa.onBulkCreate(items, req.body.editor || (list[0] && list[0].editor), series);
   } catch (err) { fail(res, err, 'Errore nel salvare le note'); }
 });
 
@@ -272,7 +248,6 @@ for (const [name, { clean, label }] of Object.entries(COLLECTIONS)) {
         return state.series;
       });
       res.status(201).json({ item, note: item, database: Boolean(supabase) });
-      if (name === 'notes') wa.onNoteChange('create', null, item, req.body && req.body.editor, series);
     } catch (err) { fail(res, err, `Errore nel salvare: ${label}`); }
   });
 
@@ -291,7 +266,6 @@ for (const [name, { clean, label }] of Object.entries(COLLECTIONS)) {
         return { status: 200, body: { item, note: item, database: Boolean(supabase) }, before, series: state.series };
       });
       res.status(result.status).json(result.body);
-      if (name === 'notes' && result.before) wa.onNoteChange('update', result.before, result.body.item, req.body && req.body.editor, result.series);
     } catch (err) { fail(res, err, `Errore nel salvare: ${label}`); }
   });
 
@@ -307,45 +281,16 @@ for (const [name, { clean, label }] of Object.entries(COLLECTIONS)) {
         return { old, series: state.series };
       });
       res.json({ ok: true });
-      if (name === 'notes' && gone.old) wa.onNoteChange('delete', gone.old, null, req.query.da, gone.series);
     } catch (err) { fail(res, err, `Errore nell'eliminare: ${label}`); }
   });
 }
-
-/* ---------- WhatsApp ---------- */
-app.get('/api/whatsapp', (req, res) => res.json({ configurato: wa.configured(), ultimi: wa.log.slice(0, 10) }));
-
-const lastTest = {};
-app.post('/api/whatsapp/prova', async (req, res) => {
-  const to = req.body && req.body.to;
-  if (!wa.AUTHORS.includes(to)) return res.status(400).json({ error: 'Destinataria non valida' });
-  const up = to.toUpperCase();
-  if (!wa.configured()[to.toLowerCase()].length) return res.status(400).json({ error: `Notifiche di ${to} non configurate su Render (NTFY_${up}_TOPIC oppure WA_${up}_PHONE e WA_${up}_KEY)` });
-  if (Date.now() - (lastTest[to] || 0) < 60000) return res.status(429).json({ error: 'Aspetta un minuto prima di un\'altra prova' });
-  lastTest[to] = Date.now();
-  const r = await wa.send(to, `✅ Ciao ${to}!\nLe notifiche dell'agenda Tra le Righe arrivano qui.`, { tag: 'white_check_mark' });
-  if (!r.ok) return res.status(502).json({ error: 'Il messaggio non è partito: controlla il nome del canale ntfy (o numero e chiave WhatsApp)' });
-  res.json({ ok: true });
-});
-
-/* Da chiamare con cron-job.org agli orari dei promemoria (sveglia anche il sito su Render) */
-app.get('/api/cron', async (req, res) => {
-  if (CRON_SECRET && req.query.chiave !== CRON_SECRET) return res.status(403).json({ error: 'Chiave non valida' });
-  try {
-    res.json(Object.assign({ ok: true, ora: wa.romeNow() }, await tick()));
-  } catch (err) { fail(res, err, 'Errore nei promemoria'); }
-});
 
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
 if (require.main === module) {
   app.listen(PORT, () => {
     console.log(`Agenda attiva sulla porta ${PORT}`);
-    console.log('Notifiche:', JSON.stringify(wa.configured()));
-    // controlla subito (il sito potrebbe essersi appena svegliato) e poi ogni minuto
-    setTimeout(() => tick().catch((e) => console.warn('Promemoria:', e.message)), 3000);
-    setInterval(() => tick().catch((e) => console.warn('Promemoria:', e.message)), 60000);
   });
 }
 
-module.exports = { app, cleanNote, cleanSeries, cleanBank, tick };
+module.exports = { app, cleanNote, cleanSeries, cleanBank };

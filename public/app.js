@@ -12,16 +12,6 @@
     idea: { label: 'Idea', short: 'Idea', icon: '✦', one: 'idea', many: 'idee', done: 'realizzata', check: 'Idea già realizzata' },
     creare: { label: 'Da creare', short: 'Creare', icon: '✎', one: 'da creare', many: 'da creare', done: 'fatto', check: 'Già creato' }
   };
-  /* Fasi della bacheca e tipo di nota che ne consegue */
-  const STAGES = {
-    idea: { label: 'Idea', icon: '✦', type: 'idea' },
-    testo: { label: 'Testo', icon: '✍', type: 'creare' },
-    voce: { label: 'Voce', icon: '🎙', type: 'creare' },
-    montaggio: { label: 'Montaggio', icon: '✂', type: 'creare' },
-    programmato: { label: 'Programmato', icon: '⏱', type: 'video' },
-    pubblicato: { label: 'Pubblicato', icon: '▶', type: 'uscita' }
-  };
-  const STAGE_KEYS = Object.keys(STAGES);
   const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
   const WD_LONG = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
   const WD_SHORT = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
@@ -49,7 +39,6 @@
 
   let notes = [];
   let series = [];
-  let waConfig = {};
   let month = todayIso().slice(0, 7); // mese mostrato nell'agenda mensile
   let me = localStorage.getItem(ME_KEY);
   if (!AUTHORS.includes(me)) me = AUTHORS[0];
@@ -59,7 +48,6 @@
   let formAssignee = '';
   let conflictOk = '';     // data+ora già confermata con "Salva comunque"
   let planSeriesId = '';
-  const boardFilter = { mine: false };
   const view = { showPast: false, daysAhead: 60 };
   try { Object.assign(view, JSON.parse(localStorage.getItem(VIEW_KEY)) || {}); } catch (e) { /* ignora */ }
 
@@ -96,12 +84,12 @@
   }
 
   let toastTimer;
-  function toast(msg) {
+  function toast(msg, ms) {
     const el = $('#toast');
     el.textContent = msg;
     el.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+    toastTimer = setTimeout(() => { el.hidden = true; }, ms || 2600);
   }
 
   async function api(method, url, body) {
@@ -120,7 +108,6 @@
       const json = await api('GET', '/api/data');
       notes = Array.isArray(json.notes) ? json.notes : [];
       series = Array.isArray(json.series) ? json.series : [];
-      waConfig = json.whatsapp || {};
       try { localStorage.setItem(CACHE_KEY, JSON.stringify({ notes, series })); } catch (e) { /* ignora */ }
       if (json.database) setStatus('Sincronizzato', 'ok');
       else setStatus('Senza database', 'warn', 'Il server non ha le variabili Supabase: le note si perdono al riavvio.');
@@ -136,7 +123,7 @@
     renderAll();
   }
 
-  /* Modifica rapida di una nota (trascinamento, frecce della bacheca) */
+  /* Modifica rapida di una nota (trascinamento) */
   async function patchNote(id, patch, message) {
     const n = notes.find((x) => x.id === id);
     if (!n) return;
@@ -186,7 +173,6 @@
     const parts = [];
     if (s) parts.push(`<span class="xtag x-series" title="Miniserie">❖ ${esc(s.name)}${n.episode ? ` · Ep. ${n.episode}/${s.episodes}` : ''}</span>`);
     else if (n.episode) parts.push(`<span class="xtag x-series">Ep. ${n.episode}</span>`);
-    if (n.stage && !((n.stage === 'idea' || n.stage === 'pubblicato') && STAGES[n.stage].type === n.type)) parts.push(`<span class="xtag x-stage stage-${esc(n.stage)}" title="Fase">${STAGES[n.stage].icon} ${esc(STAGES[n.stage].label)}</span>`);
     if (n.assignee && isOpen(n)) parts.push(`<span class="xtag x-who a-${esc(n.assignee.toLowerCase())}">tocca a ${esc(n.assignee)}</span>`);
     return parts.length ? `<div class="xtags">${parts.join('')}</div>` : '';
   }
@@ -222,19 +208,6 @@
     $('#dailyQuote').textContent = `“${QUOTES[doy % QUOTES.length]}”`;
     $('#whoButtons').innerHTML = AUTHORS.map((a) =>
       `<button type="button" class="who-btn a-${a.toLowerCase()} ${a === me ? 'active' : ''}" data-who="${a}" aria-pressed="${a === me}"><span class="who-avatar">${a[0]}</span><span class="who-name">${a}</span></button>`).join('');
-  }
-
-  /* Stato delle notifiche WhatsApp nella barra laterale */
-  function renderWhatsApp() {
-    const via = (a) => (waConfig[a.toLowerCase()] || []);
-    $('#waPeople').innerHTML = AUTHORS.map((a) => {
-      const ch = via(a);
-      const label = ch.map((k) => (k === 'ntfy' ? 'ntfy' : 'WhatsApp')).join(' + ');
-      return `<span class="wa-person ${ch.length ? 'on' : ''}" title="${ch.length ? 'Attive su ' + label : 'Da configurare su Render'}"><i></i>${a}${ch.length ? ` <small>${label}</small>` : ''}</span>`;
-    }).join('');
-    const mineOn = via(me).length > 0;
-    $('#waTest').disabled = !mineOn;
-    $('#waTest').title = mineOn ? `Manda una notifica di prova a ${me}` : `Prima va aggiunto su Render NTFY_${me.toUpperCase()}_TOPIC`;
   }
 
   function renderLegend() {
@@ -334,10 +307,10 @@
       ['video', 'Video registrati', week.filter((n) => n.type === 'video').length, 'Negli ultimi 7 giorni', '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/>'],
       ['creare', 'Da creare', notes.filter((n) => n.type === 'creare' && !n.done).length, 'Ancora da fare', '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4M4 20l3-1"/>'],
       ['idea', 'Idee', notes.filter((n) => n.type === 'idea' && !n.done).length, 'Ancora da realizzare', '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>'],
-      ['me', `Tocca a ${me}`, mine, mine ? 'Apri la bacheca →' : 'Niente in sospeso', '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>']
+      ['me', `Tocca a ${me}`, mine, mine ? 'Ancora da fare' : 'Niente in sospeso', '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>']
     ];
     $('#weekOverview').innerHTML = metrics.map(([k, label, value, caption, path]) =>
-      `<article class="metric metric-${k}"${k === 'me' ? ' data-mine role="button" tabindex="0" title="Vedi in bacheca quello che tocca a te"' : ''}><div class="metric-top"><span>${esc(label)}</span><span class="metric-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg></span></div><strong>${value}</strong><small>${caption}</small></article>`
+      `<article class="metric metric-${k}"><div class="metric-top"><span>${esc(label)}</span><span class="metric-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg></span></div><strong>${value}</strong><small>${caption}</small></article>`
     ).join('');
   }
 
@@ -393,60 +366,6 @@
       </div>`;
   }
 
-  /* ---------- Bacheca ---------- */
-  function renderBoard() {
-    $('#boardFilter').innerHTML = `
-      <button type="button" class="chip-btn ${!boardFilter.mine ? 'on on-all' : ''}" data-board="all">Tutto</button>
-      <button type="button" class="chip-btn ${boardFilter.mine ? 'on on-all' : ''}" data-board="mine">Tocca a ${esc(me)}</button>`;
-    const today = todayIso();
-    const limit = addDays(today, -14);
-    const inBoard = notes.filter((n) => n.stage && (!boardFilter.mine || n.assignee === me));
-    $('#board').innerHTML = STAGE_KEYS.map((k, i) => {
-      let list = inBoard.filter((n) => n.stage === k);
-      let older = 0;
-      if (k === 'pubblicato') {
-        const recent = list.filter((n) => n.date >= limit);
-        older = list.length - recent.length;
-        list = recent;
-      }
-      list = sortNotes(list, k === 'pubblicato');
-      return `
-      <section class="col stage-${k}" data-drop-stage="${k}">
-        <header class="col-head"><span class="col-icon">${STAGES[k].icon}</span><h3>${esc(STAGES[k].label)}</h3><b class="col-count">${list.length}</b></header>
-        <div class="col-body">
-          ${list.map((n) => boardCard(n, i)).join('') || '<p class="col-empty">Trascina qui</p>'}
-          ${older ? `<p class="col-more">+ ${older} pubblicati da più di 2 settimane (sono nell'Archivio)</p>` : ''}
-          ${k === 'idea' ? '<button type="button" class="add-note" data-add-stage="idea">+ idea</button>' : ''}
-        </div>
-      </section>`;
-    }).join('');
-  }
-
-  function boardCard(n, i) {
-    const s = seriesOf(n);
-    return `<article class="bcard type-${esc(n.type)}" data-id="${esc(n.id)}" tabindex="0" draggable="true">
-      ${s ? `<span class="b-series">❖ ${esc(s.name)}${n.episode ? ` · Ep. ${n.episode}/${s.episodes}` : ''}</span>` : ''}
-      <h4>${esc(n.title || n.text.slice(0, 80))}</h4>
-      <div class="b-meta">
-        <span class="b-date">${esc(shortDate(n.date))}${n.time ? ' · ' + esc(n.time) : ''}</span>
-        ${n.assignee ? `<span class="xtag x-who a-${esc(n.assignee.toLowerCase())}">${esc(n.assignee)}</span>` : ''}
-      </div>
-      <div class="b-move">
-        <button type="button" class="b-arrow" data-stage-move="-1" ${i === 0 ? 'disabled' : ''} aria-label="Fase precedente">‹</button>
-        <span class="sign a-${esc(n.author.toLowerCase())}">${esc(n.author)}</span>
-        <button type="button" class="b-arrow" data-stage-move="1" ${i === STAGE_KEYS.length - 1 ? 'disabled' : ''} aria-label="Fase successiva">›</button>
-      </div>
-    </article>`;
-  }
-
-  function moveStage(id, stage) {
-    const n = notes.find((x) => x.id === id);
-    if (!n || n.stage === stage) return;
-    const patch = { stage, type: STAGES[stage].type };
-    if (!TYPES[patch.type].done) patch.done = false;
-    patchNote(id, patch, `Spostata in “${STAGES[stage].label}”`);
-  }
-
   /* ---------- Miniserie ---------- */
   function seriesNotes(s) { return notes.filter((n) => n.series === s.id); }
 
@@ -483,8 +402,8 @@
         const any = ofEp[ofEp.length - 1];
         if (pub) published++;
         const state = pub ? 'pub' : any ? 'work' : 'none';
-        const info = pub ? `pubblicato il ${shortDate(pub.date)}` : any ? `${any.stage ? STAGES[any.stage].label : TYPES[any.type].short} · ${shortDate(any.date)}` : 'non ancora in agenda';
-        eps.push(`<button type="button" class="ep ep-${state}" ${any ? `data-id="${esc((pub || any).id)}"` : `data-new-ep="${e}" data-series="${esc(s.id)}"`} title="Ep. ${e}: ${esc(info)}"><b>${e}</b><small>${esc(pub ? shortDate(pub.date) : any ? (any.stage ? STAGES[any.stage].label : shortDate(any.date)) : '—')}</small></button>`);
+        const info = pub ? `pubblicato il ${shortDate(pub.date)}` : any ? `${TYPES[any.type].short} · ${shortDate(any.date)}` : 'non ancora in agenda';
+        eps.push(`<button type="button" class="ep ep-${state}" ${any ? `data-id="${esc((pub || any).id)}"` : `data-new-ep="${e}" data-series="${esc(s.id)}"`} title="Ep. ${e}: ${esc(info)}"><b>${e}</b><small>${esc(pub ? shortDate(pub.date) : any ? shortDate(any.date) : '—')}</small></button>`);
       }
       const pct = Math.round((published / s.episodes) * 100);
       const after = afterFinalePlan(s);
@@ -529,7 +448,7 @@
     f.from.max = s.episodes;
     f.every.value = 1;
     $('#planTitle').textContent = `Pianifica «${s.name}»`;
-    $('#planInfo').textContent = 'Crea in agenda una nota "Da creare" per ogni episodio, nella fase "Testo". Gli episodi già presenti vengono saltati.';
+    $('#planInfo').textContent = 'Crea in agenda una nota "Da creare" per ogni episodio. Gli episodi già presenti vengono saltati.';
     $('#planError').hidden = true;
     renderPlanPreview();
     $('#planDialog').showModal();
@@ -562,7 +481,7 @@
     const items = planItems().filter((it) => !it.exists);
     if (!s || !items.length) { $('#planError').textContent = 'Non c\'è nessun episodio nuovo da creare.'; $('#planError').hidden = false; return; }
     const payload = items.map((it) => ({
-      date: it.date, time: it.time, type: 'creare', stage: 'testo', author: me, editor: me,
+      date: it.date, time: it.time, type: 'creare', author: me, editor: me,
       title: `${s.name} – Ep. ${it.episode}`, series: s.id, episode: it.episode
     }));
     try {
@@ -581,7 +500,7 @@
     const after = s && afterFinalePlan(s);
     if (!after) return;
     const payload = after.items.filter((it) => !it.exists).map((it) => ({
-      date: it.date, time: it.time, type: 'creare', stage: 'montaggio', author: me, editor: me,
+      date: it.date, time: it.time, type: 'creare', author: me, editor: me,
       title: it.title, text: it.text, series: s.id, plan: it.plan
     }));
     if (!payload.length) return;
@@ -595,12 +514,10 @@
   function renderAll() {
     const map = byDate();
     applyTheme();
-    renderWhatsApp();
     renderHero(map);
     renderMonth(map);
     renderOverview();
     renderCalendar(map);
-    renderBoard();
     renderSeries();
   }
 
@@ -649,8 +566,6 @@
   }
 
   function fillSelects(note) {
-    $('#stageSelect').innerHTML = '<option value="">— non in bacheca</option>' +
-      STAGE_KEYS.map((k) => `<option value="${k}">${STAGES[k].icon} ${esc(STAGES[k].label)}</option>`).join('');
     const active = series.filter((s) => !s.archived || (note && note.series === s.id));
     $('#seriesSelect').innerHTML = '<option value="">— nessuna</option>' +
       active.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${s.episodes} ep.)</option>`).join('');
@@ -673,7 +588,6 @@
     f.title.value = p.title || '';
     f.text.value = p.text || '';
     f.link.value = p.link || '';
-    f.stage.value = p.stage || '';
     f.series.value = p.series || '';
     f.episode.value = p.episode || '';
     f.done.checked = Boolean(p.done);
@@ -695,7 +609,7 @@
     if (!editing) return;
     const n = editing;
     const s = seriesOf(n);
-    const copy = { type: n.type, time: n.time, title: n.title, text: n.text, link: '', stage: n.stage, series: n.series, assignee: n.assignee, date: n.date, copyOf: n.id };
+    const copy = { type: n.type, time: n.time, title: n.title, text: n.text, link: '', series: n.series, assignee: n.assignee, date: n.date, copyOf: n.id };
     if (n.episode && (!s || n.episode < s.episodes)) {
       copy.episode = n.episode + 1;
       copy.date = addDays(n.date, 1);
@@ -703,7 +617,7 @@
     } else {
       copy.episode = n.episode;
     }
-    if (copy.type === 'uscita') { copy.type = 'creare'; if (copy.stage === 'pubblicato') copy.stage = 'programmato'; }
+    if (copy.type === 'uscita') copy.type = 'creare';
     openForm(null, copy.date, copy);
   }
 
@@ -718,7 +632,7 @@
       date: f.date.value, time: f.time.value,
       title: f.title.value.trim(), text: f.text.value.trim(), link: f.link.value.trim(),
       done: Boolean(TYPES[formType].done) && f.done.checked,
-      stage: f.stage.value, assignee: formAssignee,
+      assignee: formAssignee,
       series: f.series.value, episode: f.episode.value ? Number(f.episode.value) : null
     };
     if (!body.date) return formError('Scegli una data.');
@@ -781,7 +695,7 @@
     });
     document.addEventListener('dragover', (e) => {
       if (!dragId) return;
-      const zone = e.target.closest && e.target.closest('[data-drop-day], [data-drop-stage]');
+      const zone = e.target.closest && e.target.closest('[data-drop-day]');
       if (!zone) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
@@ -791,7 +705,7 @@
       }
     });
     document.addEventListener('drop', (e) => {
-      const zone = e.target.closest && e.target.closest('[data-drop-day], [data-drop-stage]');
+      const zone = e.target.closest && e.target.closest('[data-drop-day]');
       if (!zone || !dragId) return;
       e.preventDefault();
       const id = dragId;
@@ -803,8 +717,6 @@
           const clash = n.time && BUSY_TYPES.includes(n.type) && notes.some((x) => x.id !== id && x.date === day && x.time === n.time && BUSY_TYPES.includes(x.type));
           patchNote(id, { date: day }, `Spostata a ${shortDate(day)}${clash ? ` · attenzione: alle ${n.time} c'è già un'altra uscita` : ''}`);
         }
-      } else if (zone.dataset.dropStage) {
-        moveStage(id, zone.dataset.dropStage);
       }
     });
   }
@@ -815,25 +727,11 @@
     if (e.target.closest('form')) return;
     const add = e.target.closest('[data-add]');
     if (add) { openForm(null, add.dataset.add); return; }
-    const addStage = e.target.closest('[data-add-stage]');
-    if (addStage) { openForm(null, todayIso(), { type: 'idea', stage: 'idea' }); return; }
-    const mine = e.target.closest('[data-mine]');
-    if (mine) { boardFilter.mine = true; showTab('bacheca'); renderBoard(); return; }
-    const arrow = e.target.closest('[data-stage-move]');
-    if (arrow) {
-      const card = arrow.closest('[data-id]');
-      const n = card && notes.find((x) => x.id === card.dataset.id);
-      if (n) {
-        const i = STAGE_KEYS.indexOf(n.stage) + Number(arrow.dataset.stageMove);
-        if (i >= 0 && i < STAGE_KEYS.length) moveStage(n.id, STAGE_KEYS[i]);
-      }
-      return;
-    }
     const newEp = e.target.closest('[data-new-ep]');
     if (newEp) {
       const s = series.find((x) => x.id === newEp.dataset.series);
       const ep = Number(newEp.dataset.newEp);
-      openForm(null, todayIso(), { type: 'creare', stage: 'testo', time: '21:00', series: s.id, episode: ep, title: `${s.name} – Ep. ${ep}` });
+      openForm(null, todayIso(), { type: 'creare', time: '21:00', series: s.id, episode: ep, title: `${s.name} – Ep. ${ep}` });
       return;
     }
     const plan = e.target.closest('[data-plan-series]');
@@ -894,17 +792,8 @@
       if (b) goToDay(b.dataset.goto);
     });
     $('main').addEventListener('click', onContentClick);
-    $('#addToBoard').addEventListener('click', () => openForm(null, todayIso(), { type: 'idea', stage: 'idea' }));
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && e.target.matches && e.target.matches('[data-id], [data-mine]')) onContentClick(e);
-    });
-
-    // bacheca
-    $('#boardFilter').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-board]');
-      if (!b) return;
-      boardFilter.mine = b.dataset.board === 'mine';
-      renderBoard();
+      if (e.key === 'Enter' && e.target.matches && e.target.matches('[data-id]')) onContentClick(e);
     });
 
     // miniserie
@@ -951,10 +840,6 @@
       const b = e.target.closest('[data-fassignee]');
       if (b) { formAssignee = b.dataset.fassignee; renderChoices(); }
     });
-    // scegliendo una fase, il tipo si adegua (si può comunque cambiare dopo)
-    $('#stageSelect').addEventListener('change', (e) => {
-      if (e.target.value) { formType = STAGES[e.target.value].type; renderChoices(); }
-    });
     // scegliendo miniserie ed episodio, propone il titolo se è vuoto
     const suggestTitle = () => {
       const f = $('#noteForm');
@@ -969,16 +854,6 @@
     $('#deleteNote').addEventListener('click', deleteCurrent);
     $('#duplicateNote').addEventListener('click', duplicateCurrent);
     $('#noteDialog').addEventListener('click', (e) => { if (e.target === $('#noteDialog')) closeForm(); });
-
-    $('#waTest').addEventListener('click', async () => {
-      const btn = $('#waTest');
-      btn.disabled = true;
-      try {
-        await api('POST', '/api/whatsapp/prova', { to: me });
-        toast(`Prova inviata: controlla il telefono, ${me}`);
-      } catch (err) { toast('Prova non riuscita: ' + err.message); }
-      setTimeout(renderWhatsApp, 1500);
-    });
 
     bindDrag();
 
