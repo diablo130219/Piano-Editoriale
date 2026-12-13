@@ -18,6 +18,18 @@
   const CACHE_KEY = 'agenda-note-copia';
   const VIEW_KEY = 'agenda-vista';
   const REFRESH_MS = 30000;
+  const QUOTES = [
+    'Ogni storia comincia tra le righe.',
+    'Quello che non diciamo, lo scriviamo.',
+    'Una frase alla volta, un giorno alla volta.',
+    'Dietro ogni video, una pagina di noi.',
+    'Le storie più belle si leggono piano.',
+    'Scriviamo oggi quello che domani emozionerà.',
+    'Ci sono parole che aspettano solo la voce giusta.',
+    'Ogni lettera ha un segreto. Ogni giorno, una pagina.',
+    'Il finale si scrive insieme.',
+    'Anche le idee piccole meritano una pagina.'
+  ];
   const SLOTS = ['13:00', '18:30', '21:00']; // orari di pubblicazione soliti
   const BUSY_TYPES = ['uscita', 'video'];    // le idee non occupano un orario
 
@@ -119,6 +131,11 @@
     return n.link ? `<a class="note-link" href="${esc(n.link)}" target="_blank" rel="noopener noreferrer">↗ ${esc(n.link.replace(/^https?:\/\/(www\.)?/, ''))}</a>` : '';
   }
 
+  /* Firma a mano in fondo alla nota */
+  function signature(n) {
+    return `<p class="sign a-${esc(n.author.toLowerCase())}" title="Scritta da ${esc(n.author)}">— ${esc(n.author)}</p>`;
+  }
+
   /* Nota nella lista dei giorni e nell'elenco */
   function noteCard(n, showDate) {
     return `<article class="note type-${esc(n.type)} ${n.done ? 'is-done' : ''}" data-id="${esc(n.id)}" tabindex="0">
@@ -126,12 +143,12 @@
         ${typeTag(n)}
         ${showDate ? `<span class="note-date">${esc(WD_SHORT[toDate(n.date).getDay()])} ${esc(longDate(n.date))}</span>` : ''}
         ${n.time ? `<span class="note-time">${esc(n.time)}</span>` : ''}
-        ${authorTag(n)}
       </div>
       ${n.title ? `<h4>${esc(n.title)}</h4>` : ''}
       ${n.text ? `<p class="note-text">${esc(n.text)}</p>` : ''}
       ${linkHtml(n)}
       ${editedBy(n)}
+      ${signature(n)}
     </article>`;
   }
 
@@ -140,6 +157,8 @@
     document.body.classList.toggle('theme-monica', me === 'Monica');
     document.body.classList.toggle('theme-giulia', me === 'Giulia');
     $('#greeting').textContent = `Ciao ${me}`;
+    const doy = Math.floor((toDate(todayIso()) - new Date(toDate(todayIso()).getFullYear(), 0, 0)) / 86400000);
+    $('#dailyQuote').textContent = `“${QUOTES[doy % QUOTES.length]}”`;
     $('#whoButtons').innerHTML = AUTHORS.map((a) =>
       `<button type="button" class="who-btn a-${a.toLowerCase()} ${a === me ? 'active' : ''}" data-who="${a}" aria-pressed="${a === me}"><span class="who-avatar">${a[0]}</span><span class="who-name">${a}</span></button>`).join('');
   }
@@ -162,19 +181,19 @@
           ${n.text ? `<p class="note-text">${esc(n.text)}</p>` : ''}
           ${linkHtml(n)}
         </div>
-        <div class="tile-foot">${authorTag(n)}</div>
+        <div class="tile-foot">${signature(n)}</div>
       </article>`).join('');
     $('#todayHero').innerHTML = `
       <div class="hero-date">
-        <span class="k">Oggi</span>
+        <span class="k">la pagina di oggi</span>
         <span class="d">${d.getDate()}</span>
-        <span class="m">${WD_LONG[d.getDay()]} · ${MONTHS[d.getMonth()]}</span>
+        <span class="m">${WD_LONG[d.getDay()]} · ${MONTHS[d.getMonth()]} ${d.getFullYear()}</span>
       </div>
       <div class="hero-tiles">
         ${tiles}
         <button type="button" class="tile tile-add" data-add="${today}">
           <span class="plus">+</span>
-          <span>${list.length ? 'Aggiungi un\'altra nota' : 'Nessuna nota oggi.<br>Aggiungi la prima'}</span>
+          <span>${list.length ? 'Scrivi un\'altra riga' : 'Pagina ancora bianca.<br>Scrivi la prima riga'}</span>
         </button>
       </div>`;
   }
@@ -292,7 +311,7 @@
         </div>
         <div class="c-notes">
           ${list.map((n) => noteCard(n, false)).join('')}
-          <button type="button" class="add-note" data-add="${day}" aria-label="Aggiungi nota al ${longDate(day)}">+ nota</button>
+          <button type="button" class="add-note" data-add="${day}" aria-label="Aggiungi nota al ${longDate(day)}">+ scrivi</button>
         </div>
       </div>`;
   }
@@ -396,7 +415,7 @@
     f.text.value = note ? note.text || '' : '';
     f.link.value = note ? note.link || '' : '';
     f.done.checked = Boolean(note && note.done);
-    $('#formTitle').textContent = note ? 'Modifica nota' : `Nuova nota · ${longDate(f.date.value)}`;
+    $('#formTitle').textContent = note ? 'Riscrivi la pagina' : `Nuova pagina · ${longDate(f.date.value)}`;
     $('#deleteNote').hidden = !note;
     $('#formError').hidden = true;
     $('#formMeta').textContent = note

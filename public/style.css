@@ -408,3 +408,187 @@ main { padding: 20px 14px; max-width: 1510px; }
 .warn-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .warn-actions span { font-weight: 600; }
 .small-btn { padding: 5px 11px; font-size: 12.5px; }
+
+/* =====================================================================
+   ESTETICA "TRA LE RIGHE"
+   Carta, inchiostro e righe da quaderno: come le storie del canale.
+   ===================================================================== */
+:root {
+  --serif: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  --hand: 'Caveat', 'Segoe Print', 'Bradley Hand', cursive;
+  --bg: #f4ede2; --paper: #fbf7f0; --surface: #fdfaf4;
+  --ink: #2a211b; --ink-2: #54473d; --muted: #8b7d70;
+  --line: #e4d9c8; --line-2: #ede4d6; --rule: #e8ddcc; --margin: #e0aaa4;
+  --shadow: 0 1px 2px #3a2a1a0d, 0 10px 28px #3a2a1a0f;
+  --radius: 14px;
+
+  /* tipi di nota: colori d'inchiostro */
+  --uscita: #557a5b; --uscita-soft: #e5eee1;
+  --video: #3e5c84;  --video-soft: #e3eaf3;
+  --idea: #7b4f79;   --idea-soft: #f1e5ef;
+
+  --monica: #9c6230; --monica-soft: #f3e6d6;
+  --giulia: #b84a73; --giulia-soft: #f8e4ec;
+
+  --w0: #9c6230; --w0s: #f3e9db;
+  --w1: #557a5b; --w1s: #e9efe4;
+  --w2: #3e5c84; --w2s: #e6ecf3;
+  --w3: #b84a73; --w3s: #f6e7ec;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .25 0 0 0 0 .15 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --ruled: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, var(--rule) 27px, var(--rule) 28px);
+}
+body.theme-monica {
+  --accent: #9c6230; --accent-dark: #7e4c22; --accent-soft: #f3e6d6; --accent-row: #fbf2e7;
+  --accent-light: #e9c49a; --nav-active: #9c6230; --side: #1d1713; --side-ink: #cfa77c;
+  --logo-a: #c48a52; --logo-b: #7e4c22;
+}
+body.theme-giulia {
+  --accent: #b84a73; --accent-dark: #963a5d; --accent-soft: #f8e4ec; --accent-row: #fcf0f4;
+  --accent-light: #eeb1c7; --nav-active: #a8436a; --side: #22161b; --side-ink: #e2a3bb;
+  --logo-a: #d77c9f; --logo-b: #963a5d;
+}
+
+body { background: var(--bg) var(--grain); color: var(--ink); font-variant-numeric: lining-nums; }
+::selection { background: var(--accent-soft); }
+
+/* ---- Barra laterale: copertina del quaderno ---- */
+.top { background: var(--side) var(--grain); }
+.logo { background: transparent; border: 1.5px solid var(--accent-light); color: var(--accent-light); border-radius: 50%; }
+.brand-kicker { color: var(--side-ink); font-size: 9.5px; letter-spacing: 2.2px; }
+.brand h1 { font-family: var(--serif); font-style: italic; font-weight: 600; font-size: 27px; letter-spacing: -.3px; line-height: 1; margin-top: 3px; color: #fbf3e6; }
+.save { background: #ffffff0c; border: 1px solid #ffffff12; }
+.tab { font-size: 14px; }
+.tab.active { background: var(--nav-active); box-shadow: inset 0 0 0 1px #ffffff22; }
+.nav-caption, .who-label { color: var(--side-ink); }
+.who-avatar { font-family: var(--serif); font-style: italic; font-size: 17px; font-weight: 600; }
+
+/* ---- Titoli ---- */
+.hand-kicker { display: inline-block; font-family: var(--hand); font-size: 25px; font-weight: 600; color: var(--accent); line-height: 1; transform: rotate(-2deg); transform-origin: left; }
+.hand-kicker.small-k { font-size: 21px; }
+.page-heading h2 { font-family: var(--serif); font-style: italic; font-weight: 500; font-size: clamp(40px, 5vw, 64px); letter-spacing: -1px; line-height: 1; margin: 4px 0 10px; }
+.quote { font-family: var(--serif); font-style: italic; font-size: 21px; color: var(--ink-2); margin: 0; }
+.workspace-label { background: transparent; border: 1px solid var(--line); color: var(--ink-2); font-weight: 500; }
+.calendar-heading h2 { font-family: var(--serif); font-style: italic; font-weight: 500; font-size: 40px; letter-spacing: -.5px; margin: 2px 0 4px; }
+.group-title { font-family: var(--serif); font-style: italic; font-size: 26px; color: var(--ink); }
+
+/* ---- La pagina di oggi: un quaderno a righe ---- */
+.hero {
+  background: var(--ruled), linear-gradient(var(--paper), var(--paper));
+  background-position: 0 58px, 0 0;
+  border: 1px solid var(--line); color: var(--ink); box-shadow: var(--shadow), 0 1px 0 #fff inset;
+  position: relative; overflow: hidden; border-radius: 6px 20px 20px 6px; padding: 26px 24px 24px 22px;
+}
+.hero::before { content: ''; position: absolute; top: 0; bottom: 0; left: 162px; width: 1.5px; background: var(--margin); opacity: .8; }
+.hero::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 10px; background: linear-gradient(90deg, #00000012, transparent); }
+.hero-date { position: relative; z-index: 1; }
+.hero-date .k { font-family: var(--hand); font-size: 23px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--accent); transform: rotate(-3deg); transform-origin: left; }
+.hero-date .d { font-family: var(--serif); font-style: italic; font-weight: 500; font-size: 104px; letter-spacing: -4px; color: var(--ink); margin: 0; }
+.hero-date .m { font-family: var(--serif); font-size: 19px; color: var(--ink-2); font-style: italic; }
+.hero-tiles { position: relative; z-index: 1; padding-left: 14px; }
+.tile {
+  background: #fffdf9; border: 1px solid var(--line); border-top: 0; border-radius: 3px; position: relative;
+  box-shadow: 0 2px 4px #3a2a1a10, 0 12px 24px #3a2a1a14; padding: 20px 16px 12px;
+}
+.tile::before {
+  content: ''; position: absolute; top: -9px; left: 50%; width: 76px; height: 20px; transform: translateX(-50%) rotate(-2deg);
+  background: var(--muted); opacity: .42; border-radius: 2px;
+}
+.tile.type-uscita::before { background: var(--uscita); }
+.tile.type-video::before { background: var(--video); }
+.tile.type-idea::before { background: var(--idea); }
+.hero-tiles .tile:nth-child(odd) { transform: rotate(-.7deg); }
+.hero-tiles .tile:nth-child(even) { transform: rotate(.6deg); }
+.hero-tiles .tile:hover { transform: rotate(0) translateY(-2px); }
+.tile { transition: transform .2s, box-shadow .2s; }
+.tile-body h4 { font-family: var(--serif); font-size: 21px; font-weight: 600; line-height: 1.15; }
+.tile-time { font-family: var(--serif); font-style: italic; font-size: 20px; }
+.tile-add { background: transparent; border: 1.5px dashed #b9a893; color: var(--ink-2); box-shadow: none; font-family: var(--hand); font-size: 22px; font-weight: 600; line-height: 1.1; }
+.tile-add::before { display: none; }
+.tile-add:hover { background: #ffffff80; box-shadow: none; }
+.tile-add .plus { background: var(--accent); font-family: var(--serif); }
+.hero-tiles .tile-add { transform: none; }
+
+/* ---- Agenda mensile: calendario da scrivania ---- */
+.month-card { background: var(--surface) var(--grain); border: 1px solid var(--line); border-top: 0; border-radius: 6px 6px 18px 18px; position: relative; padding-top: 30px; }
+.month-card::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 14px; border-radius: 6px 6px 0 0;
+  background: radial-gradient(circle at 50% 60%, var(--bg) 0 3.5px, transparent 4.5px) 0 0 / 26px 14px repeat-x, var(--accent);
+}
+.month-title h3 { font-family: var(--serif); font-style: italic; font-weight: 600; font-size: 30px; }
+.month-nav { background: transparent; }
+.month-weekdays span { font-family: var(--serif); font-style: italic; font-size: 14px; text-transform: lowercase; }
+.mday { background: transparent; border-radius: 50%; aspect-ratio: 1; }
+.mday.has { background: #fffdf9; border-color: var(--line); }
+.mnum { font-family: var(--serif); font-size: 19px; font-weight: 600; }
+.mday.today { background: var(--accent); box-shadow: 0 4px 12px #00000020; }
+.mcount b { font-family: var(--serif); font-size: 20px; }
+
+/* ---- Riepilogo: schede di carta ---- */
+.metric { background: var(--surface); border-color: var(--line); border-radius: 12px; }
+.metric strong { font-family: var(--serif); font-weight: 600; font-size: 46px; letter-spacing: -1px; line-height: 1.1; }
+.metric-top span:first-child { font-family: var(--serif); font-style: italic; font-size: 17px; font-weight: 600; color: var(--ink); }
+.metric small { font-size: 12px; }
+
+/* ---- Barra strumenti, pulsanti, etichette ---- */
+.toolbar, .card { background: var(--surface); border-color: var(--line); }
+.ctrl { background: var(--surface); border-color: var(--line); }
+.ctrl.primary { background: var(--accent); border-color: var(--accent); box-shadow: 0 3px 10px #3a2a1a22; }
+.ctrl.primary:hover { background: var(--accent-dark); }
+.chip, .tag { font-weight: 600; }
+.switch span { background: #e2d7c6; }
+
+/* ---- Settimane: capitoli ---- */
+.week { background: var(--surface); border-color: var(--line); border-radius: 12px; }
+.week-head { background-image: var(--grain) !important; border-bottom: 1px solid var(--line-2); }
+.week-title h3 { font-family: var(--serif); font-style: italic; font-weight: 600; font-size: 25px; }
+.week-bar { width: 3px; height: 26px; }
+.grid-head { background: transparent; font-family: var(--serif); font-style: italic; text-transform: none; letter-spacing: 0; font-size: 15px; font-weight: 600; color: var(--muted); }
+.drow { border-bottom-color: var(--line-2); }
+.drow:hover { background: #fffaf2; }
+.c-day { background: transparent; border-right: 1.5px solid var(--margin); }
+.today .c-day { background: transparent; }
+.drow.today { background: var(--accent-row); }
+.dnum { font-family: var(--serif); font-style: italic; font-size: 38px; font-weight: 500; }
+.dname { font-family: var(--serif); font-style: italic; text-transform: lowercase; font-size: 15px; letter-spacing: 0; font-weight: 600; }
+.today-badge { font-family: var(--hand); font-size: 18px; font-weight: 600; letter-spacing: 0; text-transform: none; padding: 0 8px 1px; border-radius: 4px; transform: rotate(-3deg); }
+.c-notes { background: var(--ruled); background-position: 0 11px; }
+.add-note { border-color: #d8cbb8; background: #fffdf980; font-family: var(--hand); font-size: 20px; font-weight: 600; color: var(--muted); padding: 4px 14px; }
+.c-notes .note ~ .add-note { padding: 2px 14px; }
+
+/* ---- Le note: foglietti con firma ---- */
+.note { background: #fffdf9; border-color: var(--line); border-left-width: 3px; border-radius: 4px 12px 12px 4px; box-shadow: 0 1px 2px #3a2a1a0a; }
+.note h4 { font-family: var(--serif); font-size: 19px; font-weight: 600; line-height: 1.2; margin-top: 8px; }
+.note-text { font-size: 13.5px; line-height: 1.55; }
+.note-time { font-family: var(--serif); font-style: italic; font-size: 16px; }
+.note-link { color: var(--accent); }
+.sign { margin: 4px 0 0; text-align: right; font-family: var(--hand); font-size: 21px; font-weight: 600; line-height: 1; }
+.sign.a-monica { color: var(--monica); }
+.sign.a-giulia { color: var(--giulia); }
+.tile-foot { justify-content: flex-end; }
+.tile-foot .sign { margin: 0; }
+
+/* ---- Modulo: una lettera ---- */
+.dialog { background: var(--paper); }
+#noteForm { border-top: 0; background: var(--grain); }
+.dialog-head h2 { font-family: var(--serif); font-style: italic; font-weight: 600; font-size: 30px; }
+.field input, .field textarea, #search { background: #fffdf9; border-color: var(--line); }
+.field textarea { background: var(--ruled), #fffdf9; background-attachment: local; line-height: 28px; padding-top: 6px; }
+.slot-btn { background: #fffdf9; }
+.slot-btn b { font-family: var(--serif); font-style: italic; font-size: 17px; }
+.time-warning { background: #fbf0dc; }
+
+@media (max-width: 1250px) {
+  .hero::before { display: none; }
+  .hero-tiles { padding-left: 0; }
+  .hero-date .d { font-size: 64px; }
+}
+@media (max-width: 700px) {
+  .page-heading h2 { font-size: 44px; }
+  .quote { font-size: 18px; }
+  .hero { border-radius: 6px 16px 16px 6px; padding: 18px 14px; }
+  .hero-date .d { font-size: 56px; letter-spacing: -2px; }
+  .hero-tiles .tile:nth-child(n) { transform: none; }
+  .calendar-heading h2 { font-size: 32px; }
+  .dnum { font-size: 30px; }
+  .metric strong { font-size: 36px; }
+}
