@@ -52,6 +52,53 @@ const { app } = require('../server');
     r = await call('PUT', '/api/notes/' + id, { title: 'x' });
     assert.strictEqual(r.status, 404);
 
+    // nuovi campi della nota
+    r = await call('POST', '/api/notes', { date: '2026-12-20', type: 'creare', author: 'Monica', title: 'Ep. 1', stage: 'voce', assignee: 'Giulia', episode: 1, series: 'x' });
+    assert.strictEqual(r.status, 201);
+    assert.strictEqual(r.json.note.stage, 'voce');
+    assert.strictEqual(r.json.note.assignee, 'Giulia');
+    r = await call('POST', '/api/notes', { date: '2026-12-20', type: 'creare', author: 'Monica', title: 'x', stage: 'boh' });
+    assert.strictEqual(r.status, 400);
+    r = await call('POST', '/api/notes', { date: '2026-12-20', type: 'creare', author: 'Monica', title: 'x', episode: 'abc' });
+    assert.strictEqual(r.status, 400);
+
+    // miniserie
+    r = await call('POST', '/api/series', { name: 'Chi è Leo?', episodes: 7, editor: 'Monica' });
+    assert.strictEqual(r.status, 201);
+    const sid = r.json.item.id;
+    r = await call('POST', '/api/series', { name: '' });
+    assert.strictEqual(r.status, 400);
+
+    // più note insieme collegate alla miniserie
+    const eps = [1, 2, 3].map((e) => ({ date: `2026-12-2${e}`, time: '21:00', type: 'creare', author: 'Monica', title: `Ep. ${e}`, series: sid, episode: e }));
+    r = await call('POST', '/api/notes/bulk', { notes: eps });
+    assert.strictEqual(r.status, 201);
+    assert.strictEqual(r.json.notes.length, 3);
+    r = await call('POST', '/api/notes/bulk', { notes: [{ date: 'x' }] });
+    assert.strictEqual(r.status, 400);
+
+    // eliminando la miniserie le note restano, scollegate
+    await call('DELETE', '/api/series/' + sid);
+    r = await call('GET', '/api/data');
+    assert.strictEqual(r.json.series.length, 0);
+    assert.ok(r.json.notes.filter((n) => n.title.startsWith('Ep. ')).every((n) => n.series !== sid));
+
+    // banca di titoli e frasi
+    r = await call('POST', '/api/bank', { kind: 'frase', text: 'Ci sono parole che non si dicono', tag: 'Amore', author: 'Giulia' });
+    assert.strictEqual(r.status, 201);
+    assert.strictEqual(r.json.item.tag, 'amore');
+    const bid = r.json.item.id;
+    r = await call('PUT', '/api/bank/' + bid, { used: true });
+    assert.strictEqual(r.json.item.used, true);
+    r = await call('POST', '/api/bank', { kind: 'poesia', text: 'x', author: 'Giulia' });
+    assert.strictEqual(r.status, 400);
+
+    // copia di sicurezza
+    const ex = await fetch(base + '/api/export');
+    assert.ok(/attachment/.test(ex.headers.get('content-disposition')));
+    const dump = await ex.json();
+    assert.ok(Array.isArray(dump.notes) && Array.isArray(dump.bank) && Array.isArray(dump.series));
+
     console.log('Test agenda: OK');
   } catch (e) {
     console.error('Test agenda: FALLITO', e);

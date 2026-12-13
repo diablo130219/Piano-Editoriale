@@ -12,16 +12,18 @@ const TABLE = 'planner_state';
 const AUTHORS = ['Monica', 'Giulia'];
 const TYPES = ['uscita', 'video', 'idea', 'creare'];
 const DONE_TYPES = ['idea', 'creare']; // si possono spuntare come fatte
+const STAGES = ['idea', 'testo', 'voce', 'montaggio', 'programmato', 'pubblicato']; // fasi della bacheca
+const BANK_KINDS = ['titolo', 'frase'];
 
 const supabase = SUPABASE_URL && SUPABASE_KEY
   ? createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } })
   : null;
 
 if (!supabase) {
-  console.warn('ATTENZIONE: SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY mancanti. Le note restano solo in memoria e si perdono al riavvio.');
+  console.warn('ATTENZIONE: SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY mancanti. I dati restano solo in memoria e si perdono al riavvio.');
 }
 
-let memoryNotes = [];
+let memoryState = { notes: [], series: [], bank: [] };
 
 /* Spiega in italiano gli errori più comuni di Supabase */
 function describe(err) {
@@ -42,19 +44,29 @@ function describe(err) {
   return msg;
 }
 
-/* ---------- Lettura / scrittura delle note ---------- */
-async function readNotes() {
-  if (!supabase) return memoryNotes;
-  const { data, error } = await supabase.from(TABLE).select('data').eq('id', AGENDA_ID).maybeSingle();
-  if (error) throw error;
-  return data && data.data && Array.isArray(data.data.notes) ? data.data.notes : [];
+/* ---------- Lettura / scrittura di tutti i dati ---------- */
+function normalize(data) {
+  const d = data && typeof data === 'object' ? data : {};
+  return {
+    notes: Array.isArray(d.notes) ? d.notes : [],
+    series: Array.isArray(d.series) ? d.series : [],
+    bank: Array.isArray(d.bank) ? d.bank : []
+  };
 }
 
-async function writeNotes(notes) {
-  if (!supabase) { memoryNotes = notes; return; }
+async function readState() {
+  if (!supabase) return normalize(memoryState);
+  const { data, error } = await supabase.from(TABLE).select('data').eq('id', AGENDA_ID).maybeSingle();
+  if (error) throw error;
+  return normalize(data && data.data);
+}
+
+async function writeState(state) {
+  const clean = Object.assign({ version: 3 }, normalize(state));
+  if (!supabase) { memoryState = clean; return; }
   const { error } = await supabase
     .from(TABLE)
-    .upsert({ id: AGENDA_ID, data: { version: 2, notes }, updated_at: new Date().toISOString() }, { onConflict: 'id' });
+    .upsert({ id: AGENDA_ID, data: clean, updated_at: new Date().toISOString() }, { onConflict: 'id' });
   if (error) throw error;
 }
 
@@ -69,10 +81,17 @@ function exclusive(fn) {
 function isDate(v) { return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v); }
 function isTime(v) { return typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v); }
 function clip(v, n) { return typeof v === 'string' ? v.trim().slice(0, n) : ''; }
+function intIn(v, min, max) {
+  if (v === '' || v === null || v === undefined) return null;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= min && n <= max ? n : NaN;
+}
+function editorOf(input, fallback) { return AUTHORS.includes(input && input.editor) ? input.editor : fallback; }
 
-/* Controlla e ripulisce i campi di una nota. Restituisce { note } oppure { error } */
-function clean(input, base) {
+/* ---------- Controlli dei dati in arrivo ---------- */
+function cleanNote(input, base) {
   const src = Object.assign({}, base || {}, input || {});
+  const now = new Date().toISOString();
   const note = {
     id: base ? base.id : crypto.randomUUID(),
     date: src.date,
@@ -83,18 +102,69 @@ function clean(input, base) {
     link: clip(src.link, 500),
     author: src.author,
     done: DONE_TYPES.includes(src.type) ? Boolean(src.done) : false,
-    createdAt: base ? base.createdAt : new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    updatedBy: AUTHORS.includes(input && input.editor) ? input.editor : src.author
+    stage: src.stage || '',
+    series: clip(src.series, 60),
+    episode: intIn(src.episode, 1, 99),
+    assignee: src.assignee || '',
+    plan: clip(src.plan, 40),
+    createdAt: base ? base.createdAt : now,
+    updatedAt: now,
+    updatedBy: editorOf(input, src.author)
   };
   if (!isDate(note.date)) return { error: 'Data mancante o non valida' };
   if (note.time && !isTime(note.time)) return { error: 'Ora non valida' };
   if (!TYPES.includes(note.type)) return { error: 'Tipo di nota non valido' };
   if (!AUTHORS.includes(note.author)) return { error: 'Autore non valido' };
+  if (note.stage && !STAGES.includes(note.stage)) return { error: 'Fase non valida' };
+  if (note.assignee && !AUTHORS.includes(note.assignee)) return { error: 'Persona assegnata non valida' };
+  if (Number.isNaN(note.episode)) return { error: 'Numero di episodio non valido (1-99)' };
   if (!note.title && !note.text) return { error: 'Scrivi almeno un titolo o un testo' };
   if (note.link && !/^https?:\/\//i.test(note.link)) note.link = 'https://' + note.link;
-  return { note };
+  return { item: note };
 }
+
+function cleanSeries(input, base) {
+  const src = Object.assign({}, base || {}, input || {});
+  const now = new Date().toISOString();
+  const s = {
+    id: base ? base.id : crypto.randomUUID(),
+    name: clip(src.name, 120),
+    episodes: intIn(src.episodes, 1, 30) || 7,
+    notes: clip(src.notes, 1000),
+    archived: Boolean(src.archived),
+    author: AUTHORS.includes(src.author) ? src.author : editorOf(input, AUTHORS[0]),
+    createdAt: base ? base.createdAt : now,
+    updatedAt: now
+  };
+  if (!s.name) return { error: 'Dai un nome alla miniserie' };
+  if (Number.isNaN(intIn(src.episodes, 1, 30))) return { error: 'Numero di episodi non valido (1-30)' };
+  return { item: s };
+}
+
+function cleanBank(input, base) {
+  const src = Object.assign({}, base || {}, input || {});
+  const now = new Date().toISOString();
+  const b = {
+    id: base ? base.id : crypto.randomUUID(),
+    kind: src.kind,
+    text: clip(src.text, 500),
+    tag: clip(src.tag, 40).toLowerCase(),
+    author: src.author,
+    used: Boolean(src.used),
+    createdAt: base ? base.createdAt : now,
+    updatedAt: now
+  };
+  if (!BANK_KINDS.includes(b.kind)) return { error: 'Scegli se è un titolo o una frase' };
+  if (!AUTHORS.includes(b.author)) return { error: 'Autore non valido' };
+  if (!b.text) return { error: 'Scrivi il titolo o la frase' };
+  return { item: b };
+}
+
+const COLLECTIONS = {
+  notes: { clean: cleanNote, label: 'Nota' },
+  series: { clean: cleanSeries, label: 'Miniserie' },
+  bank: { clean: cleanBank, label: 'Voce della banca' }
+};
 
 function fail(res, err, what) {
   console.error(err);
@@ -114,52 +184,97 @@ app.get('/healthz', async (req, res) => {
   res.json({ ok: true, database: !error, problema: error ? describe(error) : null });
 });
 
-app.get('/api/config', (req, res) => res.json({ authors: AUTHORS, types: TYPES }));
+app.get('/api/config', (req, res) => res.json({ authors: AUTHORS, types: TYPES, stages: STAGES }));
 
+/* Tutti i dati insieme: note, miniserie e banca */
+app.get('/api/data', async (req, res) => {
+  try {
+    res.json(Object.assign(await readState(), { database: Boolean(supabase) }));
+  } catch (err) { fail(res, err, 'Errore nel leggere i dati'); }
+});
+
+/* Copia di sicurezza da scaricare */
+app.get('/api/export', async (req, res) => {
+  try {
+    const state = await readState();
+    const day = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Disposition', `attachment; filename="agenda-tra-le-righe-${day}.json"`);
+    res.type('application/json').send(JSON.stringify(Object.assign({ app: 'Agenda Tra le Righe', esportato: new Date().toISOString() }, state), null, 2));
+  } catch (err) { fail(res, err, 'Errore nel preparare la copia'); }
+});
+
+/* Compatibilità con la versione precedente */
 app.get('/api/notes', async (req, res) => {
   try {
-    res.json({ notes: await readNotes(), database: Boolean(supabase) });
+    res.json({ notes: (await readState()).notes, database: Boolean(supabase) });
   } catch (err) { fail(res, err, 'Errore nel leggere le note'); }
 });
 
-app.post('/api/notes', async (req, res) => {
-  const { note, error } = clean(req.body);
-  if (error) return res.status(400).json({ error });
+/* Più note insieme (episodi di una miniserie, video lungo ed estratti) */
+app.post('/api/notes/bulk', async (req, res) => {
+  const list = req.body && Array.isArray(req.body.notes) ? req.body.notes : null;
+  if (!list || !list.length || list.length > 40) return res.status(400).json({ error: 'Elenco di note non valido' });
+  const items = [];
+  for (const input of list) {
+    const { item, error } = cleanNote(input);
+    if (error) return res.status(400).json({ error });
+    items.push(item);
+  }
   try {
     await exclusive(async () => {
-      const notes = await readNotes();
-      await writeNotes(notes.concat(note));
+      const state = await readState();
+      state.notes = state.notes.concat(items);
+      await writeState(state);
     });
-    res.status(201).json({ note, database: Boolean(supabase) });
-  } catch (err) { fail(res, err, 'Errore nel salvare la nota'); }
+    res.status(201).json({ notes: items, database: Boolean(supabase) });
+  } catch (err) { fail(res, err, 'Errore nel salvare le note'); }
 });
 
-app.put('/api/notes/:id', async (req, res) => {
-  try {
-    const result = await exclusive(async () => {
-      const notes = await readNotes();
-      const i = notes.findIndex((n) => n.id === req.params.id);
-      if (i < 0) return { status: 404, body: { error: 'Nota non trovata: forse è stata eliminata' } };
-      const { note, error } = clean(req.body, notes[i]);
-      if (error) return { status: 400, body: { error } };
-      const copy = notes.slice();
-      copy[i] = note;
-      await writeNotes(copy);
-      return { status: 200, body: { note, database: Boolean(supabase) } };
-    });
-    res.status(result.status).json(result.body);
-  } catch (err) { fail(res, err, 'Errore nel salvare la nota'); }
-});
+/* Crea, modifica ed elimina per ogni raccolta */
+for (const [name, { clean, label }] of Object.entries(COLLECTIONS)) {
+  app.post(`/api/${name}`, async (req, res) => {
+    const { item, error } = clean(req.body);
+    if (error) return res.status(400).json({ error });
+    try {
+      await exclusive(async () => {
+        const state = await readState();
+        state[name] = state[name].concat(item);
+        await writeState(state);
+      });
+      res.status(201).json({ item, note: item, database: Boolean(supabase) });
+    } catch (err) { fail(res, err, `Errore nel salvare: ${label}`); }
+  });
 
-app.delete('/api/notes/:id', async (req, res) => {
-  try {
-    await exclusive(async () => {
-      const notes = await readNotes();
-      await writeNotes(notes.filter((n) => n.id !== req.params.id));
-    });
-    res.json({ ok: true });
-  } catch (err) { fail(res, err, 'Errore nell\'eliminare la nota'); }
-});
+  app.put(`/api/${name}/:id`, async (req, res) => {
+    try {
+      const result = await exclusive(async () => {
+        const state = await readState();
+        const i = state[name].findIndex((n) => n.id === req.params.id);
+        if (i < 0) return { status: 404, body: { error: `${label} non trovata: forse è stata eliminata` } };
+        const { item, error } = clean(req.body, state[name][i]);
+        if (error) return { status: 400, body: { error } };
+        state[name] = state[name].slice();
+        state[name][i] = item;
+        await writeState(state);
+        return { status: 200, body: { item, note: item, database: Boolean(supabase) } };
+      });
+      res.status(result.status).json(result.body);
+    } catch (err) { fail(res, err, `Errore nel salvare: ${label}`); }
+  });
+
+  app.delete(`/api/${name}/:id`, async (req, res) => {
+    try {
+      await exclusive(async () => {
+        const state = await readState();
+        state[name] = state[name].filter((n) => n.id !== req.params.id);
+        // eliminando una miniserie, le sue note restano ma senza collegamento
+        if (name === 'series') state.notes = state.notes.map((n) => (n.series === req.params.id ? Object.assign({}, n, { series: '', episode: null }) : n));
+        await writeState(state);
+      });
+      res.json({ ok: true });
+    } catch (err) { fail(res, err, `Errore nell'eliminare: ${label}`); }
+  });
+}
 
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
@@ -167,4 +282,4 @@ if (require.main === module) {
   app.listen(PORT, () => console.log(`Agenda attiva sulla porta ${PORT}`));
 }
 
-module.exports = { app, clean };
+module.exports = { app, cleanNote, cleanSeries, cleanBank };

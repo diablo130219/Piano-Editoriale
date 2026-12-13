@@ -30,8 +30,13 @@
 
     <nav class="tabs" role="tablist"><span class="nav-caption">WORKSPACE</span>
       <button class="tab active" data-tab="agenda" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18M8 15h2m4 0h2"/></svg>Agenda</button>
+      <button class="tab" data-tab="bacheca" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg>Bacheca</button>
+      <button class="tab" data-tab="miniserie" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg>Miniserie</button>
+      <button class="tab" data-tab="banca" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M9 10h6M9 14h6M9 18h3"/></svg>Banca titoli</button>
       <button class="tab" data-tab="elenco" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2" fill="currentColor"/><circle cx="4.5" cy="12" r="1.2" fill="currentColor"/><circle cx="4.5" cy="18" r="1.2" fill="currentColor"/></svg>Archivio</button>
     </nav>
+
+    <a class="backup-link" href="/api/export" download title="Scarica una copia di tutte le note, miniserie e banca"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>Scarica copia</a>
 
     <div class="who" role="group" aria-label="Chi sta scrivendo">
       <span class="who-label">SCRIVO COME</span>
@@ -86,6 +91,70 @@
       </div>
 
       <div id="calendar" class="calendar"></div>
+    </section>
+
+    <!-- BACHECA -->
+    <section id="tab-bacheca" class="panel" hidden>
+      <div class="page-heading">
+        <div>
+          <span class="hand-kicker">la bacheca</span>
+          <h2>A che punto siamo</h2>
+          <p>Ogni video passa da una colonna all'altra: trascinalo o usa le frecce.</p>
+        </div>
+      </div>
+      <div class="toolbar">
+        <div class="chips" id="boardFilter"></div>
+        <div class="controls">
+          <button class="ctrl primary" id="addToBoard">+ Nuova idea</button>
+        </div>
+      </div>
+      <div id="board" class="board"></div>
+    </section>
+
+    <!-- MINISERIE -->
+    <section id="tab-miniserie" class="panel" hidden>
+      <div class="page-heading">
+        <div>
+          <span class="hand-kicker">le nostre storie a puntate</span>
+          <h2>Miniserie</h2>
+          <p>Gli episodi collegati, a che punto siete e cosa fare dopo il finale.</p>
+        </div>
+      </div>
+      <form id="seriesForm" class="card inline-form">
+        <label class="field grow"><span>Nome della miniserie</span><input name="name" maxlength="120" placeholder="Es. Chi è Leo?" required></label>
+        <label class="field small-field"><span>Episodi</span><input name="episodes" type="number" min="1" max="30" value="7" required></label>
+        <button class="ctrl primary" type="submit">+ Aggiungi miniserie</button>
+      </form>
+      <p id="seriesError" class="form-error" hidden></p>
+      <div id="seriesList" class="series-list"></div>
+    </section>
+
+    <!-- BANCA -->
+    <section id="tab-banca" class="panel" hidden>
+      <div class="page-heading">
+        <div>
+          <span class="hand-kicker">la banca delle parole</span>
+          <h2>Titoli e frasi</h2>
+          <p>Mettete da parte titoli e frasi quando vi vengono in mente, e pescateli per i prossimi video.</p>
+        </div>
+      </div>
+      <form id="bankForm" class="card bank-form">
+        <div class="segmented" id="bankKind"></div>
+        <label class="field grow"><span>Titolo o frase</span><textarea name="text" rows="2" maxlength="500" placeholder="Es. Mia madre mi ha lasciato sette lettere" required></textarea></label>
+        <label class="field small-field"><span>Genere</span><input name="tag" list="tagList" maxlength="40" placeholder="amore, mistero…"></label>
+        <datalist id="tagList"></datalist>
+        <button class="ctrl primary" type="submit">+ Metti in banca</button>
+      </form>
+      <p id="bankError" class="form-error" hidden></p>
+      <div class="card filters">
+        <input id="bankSearch" type="search" placeholder="Cerca nella banca…" aria-label="Cerca nella banca">
+        <div class="filter-row">
+          <div class="chips" id="bankKindFilter"></div>
+          <select id="bankTagFilter" class="ctrl" aria-label="Genere"><option value="">Tutti i generi</option></select>
+          <label class="check"><input type="checkbox" id="bankHideUsed"> Nascondi quelli già usati</label>
+        </div>
+      </div>
+      <div id="bankList" class="bank-list"></div>
     </section>
 
     <!-- ELENCO -->
@@ -144,6 +213,20 @@
       <label class="field"><span>Link <span class="muted">(facoltativo)</span></span><input type="url" name="link" maxlength="500" placeholder="https://youtube.com/…"></label>
 
       <div class="field-row">
+        <label class="field"><span>Fase <span class="muted">(bacheca)</span></span>
+          <select name="stage" id="stageSelect"></select>
+        </label>
+        <fieldset class="field">
+          <legend>Tocca a</legend>
+          <div class="segmented" id="assigneeChoice"></div>
+        </fieldset>
+      </div>
+      <div class="field-row">
+        <label class="field"><span>Miniserie</span><select name="series" id="seriesSelect"></select></label>
+        <label class="field"><span>Episodio</span><input type="number" name="episode" min="1" max="99" placeholder="—"></label>
+      </div>
+
+      <div class="field-row">
         <fieldset class="field">
           <legend>Scritta da</legend>
           <div class="segmented" id="authorChoice"></div>
@@ -156,12 +239,41 @@
 
       <div class="dialog-actions">
         <button type="button" class="ctrl danger" id="deleteNote" hidden>Elimina</button>
+        <button type="button" class="ctrl" id="duplicateNote" hidden title="Crea una copia (con un episodio viene proposto quello successivo)">⧉ Duplica</button>
         <span class="spacer"></span>
         <button type="button" class="ctrl" id="cancelForm">Annulla</button>
         <button type="submit" class="ctrl primary" id="saveNote">Salva</button>
       </div>
     </form>
   </dialog>
+
+  <!-- PIANIFICA EPISODI -->
+  <dialog id="planDialog" class="dialog">
+    <form id="planForm" method="dialog">
+      <div class="dialog-head">
+        <h2 id="planTitle">Pianifica gli episodi</h2>
+        <button type="button" class="icon-close" data-close-plan aria-label="Chiudi">✕</button>
+      </div>
+      <p class="muted" id="planInfo"></p>
+      <div class="field-row">
+        <label class="field"><span>Primo episodio il</span><input type="date" name="start" required></label>
+        <label class="field"><span>Ora</span><input type="time" name="time" value="21:00"></label>
+      </div>
+      <div class="field-row">
+        <label class="field"><span>Dall'episodio</span><input type="number" name="from" min="1" max="30" value="1"></label>
+        <label class="field"><span>Ogni quanti giorni</span><input type="number" name="every" min="1" max="14" value="1"></label>
+      </div>
+      <p id="planPreview" class="plan-preview"></p>
+      <p id="planError" class="form-error" hidden></p>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="button" class="ctrl" data-close-plan>Annulla</button>
+        <button type="submit" class="ctrl primary">Crea in agenda</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="/app.js"></script>
 </body>
