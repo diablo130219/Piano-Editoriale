@@ -43,14 +43,12 @@
   ];
   const SLOTS = ['13:00', '18:30', '21:00']; // orari di pubblicazione soliti
   const BUSY_TYPES = ['uscita', 'video'];    // le idee non occupano un orario
-  const DEFAULT_TAGS = ['amore', 'mistero', 'famiglia', 'leggero', 'amicizia', 'ricordi'];
   /* Dopo il finale di una miniserie: video lungo 4 giorni dopo, Short di anticipazione 3 giorni prima del lungo,
      6 estratti a partire da 3 giorni dopo il lungo */
   const AFTER = { lungoDays: 4, teaserBefore: 3, extracts: 6, extractsAfter: 3, time: '13:00' };
 
   let notes = [];
   let series = [];
-  let bank = [];
   let month = todayIso().slice(0, 7); // mese mostrato nell'agenda mensile
   let me = localStorage.getItem(ME_KEY);
   if (!AUTHORS.includes(me)) me = AUTHORS[0];
@@ -59,12 +57,8 @@
   let formAuthor = me;
   let formAssignee = '';
   let conflictOk = '';     // data+ora già confermata con "Salva comunque"
-  let pendingBankId = '';  // voce della banca da segnare come usata dopo il salvataggio
   let planSeriesId = '';
-  let bankKind = 'titolo';
-  const filters = { types: new Set(Object.keys(TYPES)), author: '', period: 'all', q: '', hideDone: false };
   const boardFilter = { mine: false };
-  const bankFilters = { kind: '', tag: '', hideUsed: false, q: '' };
   const view = { showPast: false, daysAhead: 60 };
   try { Object.assign(view, JSON.parse(localStorage.getItem(VIEW_KEY)) || {}); } catch (e) { /* ignora */ }
 
@@ -125,15 +119,14 @@
       const json = await api('GET', '/api/data');
       notes = Array.isArray(json.notes) ? json.notes : [];
       series = Array.isArray(json.series) ? json.series : [];
-      bank = Array.isArray(json.bank) ? json.bank : [];
-      try { localStorage.setItem(CACHE_KEY, JSON.stringify({ notes, series, bank })); } catch (e) { /* ignora */ }
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify({ notes, series })); } catch (e) { /* ignora */ }
       if (json.database) setStatus('Sincronizzato', 'ok');
       else setStatus('Senza database', 'warn', 'Il server non ha le variabili Supabase: le note si perdono al riavvio.');
     } catch (e) {
       if (!quiet || !notes.length) {
         try {
           const c = JSON.parse(localStorage.getItem(CACHE_KEY)) || {};
-          notes = c.notes || notes; series = c.series || series; bank = c.bank || bank;
+          notes = c.notes || notes; series = c.series || series;
         } catch (er) { /* ignora */ }
       }
       setStatus('Offline', 'err', 'Impossibile leggere le note dal server (' + e.message + '). Vedi l\'ultima copia salvata su questo dispositivo.');
@@ -584,119 +577,6 @@
     } catch (err) { setStatus('Non salvato', 'err', 'Non salvato: ' + err.message); }
   }
 
-  /* ---------- Banca titoli e frasi ---------- */
-  function allTags() {
-    const set = new Set(DEFAULT_TAGS);
-    bank.forEach((b) => { if (b.tag) set.add(b.tag); });
-    return Array.from(set).sort();
-  }
-
-  function renderBank() {
-    $('#bankKind').innerHTML = [['titolo', '❝ Titolo'], ['frase', '✒ Frase']].map(([k, l]) =>
-      `<button type="button" class="seg ${k === bankKind ? 'on on-all' : ''}" data-bank-kind="${k}">${l}</button>`).join('');
-    $('#bankKindFilter').innerHTML = [['', 'Tutto'], ['titolo', 'Titoli'], ['frase', 'Frasi']].map(([k, l]) =>
-      `<button type="button" class="chip-btn ${bankFilters.kind === k ? 'on on-all' : ''}" data-bank-filter="${k}">${l}</button>`).join('');
-    const tags = allTags();
-    $('#tagList').innerHTML = tags.map((t) => `<option value="${esc(t)}">`).join('');
-    const sel = $('#bankTagFilter');
-    const used = Array.from(new Set(bank.map((b) => b.tag).filter(Boolean))).sort();
-    sel.innerHTML = '<option value="">Tutti i generi</option>' + used.map((t) => `<option value="${esc(t)}" ${t === bankFilters.tag ? 'selected' : ''}>${esc(t)}</option>`).join('');
-
-    const q = bankFilters.q.toLowerCase();
-    const list = bank.filter((b) =>
-      (!bankFilters.kind || b.kind === bankFilters.kind) &&
-      (!bankFilters.tag || b.tag === bankFilters.tag) &&
-      (!bankFilters.hideUsed || !b.used) &&
-      (!q || `${b.text} ${b.tag}`.toLowerCase().includes(q))
-    ).sort((a, b) => Number(a.used) - Number(b.used) || (b.createdAt || '').localeCompare(a.createdAt || ''));
-
-    $('#bankList').innerHTML = list.length ? list.map((b) => `
-      <article class="bank-card kind-${esc(b.kind)} ${b.used ? 'is-used' : ''}" data-bank-id="${esc(b.id)}">
-        <div class="bank-top">
-          <span class="tag bank-kind">${b.kind === 'titolo' ? '❝ Titolo' : '✒ Frase'}</span>
-          ${b.tag ? `<span class="chip">${esc(b.tag)}</span>` : ''}
-          ${b.used ? '<span class="used-mark">già usato</span>' : ''}
-        </div>
-        <p class="bank-text">${b.kind === 'frase' ? '“' + esc(b.text) + '”' : esc(b.text)}</p>
-        <div class="bank-foot">
-          <span class="sign a-${esc(b.author.toLowerCase())}">— ${esc(b.author)}</span>
-          <span class="spacer"></span>
-          <button type="button" class="ctrl small-btn" data-bank-copy title="Copia il testo">⧉ Copia</button>
-          <button type="button" class="ctrl small-btn" data-bank-used title="${b.used ? 'Rimetti tra quelli da usare' : 'Segna come già usato'}">${b.used ? '↺ Da usare' : '✓ Usato'}</button>
-          <button type="button" class="ctrl small-btn primary" data-bank-use title="Crea una nota con questo testo">Usa</button>
-          <button type="button" class="ctrl small-btn danger" data-bank-del aria-label="Elimina">✕</button>
-        </div>
-      </article>`).join('') : `<p class="empty card">${bank.length ? 'Niente con questi filtri.' : 'La banca è vuota. Scrivi qui sopra il primo titolo o la prima frase.'}</p>`;
-  }
-
-  async function submitBank(e) {
-    e.preventDefault();
-    const f = $('#bankForm');
-    const body = { kind: bankKind, text: f.text.value.trim(), tag: f.tag.value.trim(), author: me, editor: me };
-    const err = $('#bankError');
-    if (!body.text) { err.textContent = 'Scrivi il titolo o la frase.'; err.hidden = false; return; }
-    err.hidden = true;
-    try {
-      await api('POST', '/api/bank', body);
-      f.text.value = '';
-      toast('Messo in banca');
-      await load(true);
-    } catch (er) { err.textContent = 'Non salvato: ' + er.message; err.hidden = false; }
-  }
-
-  async function onBankClick(e) {
-    const card = e.target.closest('[data-bank-id]');
-    if (!card) return;
-    const b = bank.find((x) => x.id === card.dataset.bankId);
-    if (!b) return;
-    if (e.target.closest('[data-bank-copy]')) {
-      try { await navigator.clipboard.writeText(b.text); toast('Copiato'); } catch (er) { toast('Copia non riuscita: seleziona il testo a mano'); }
-    } else if (e.target.closest('[data-bank-used]')) {
-      await api('PUT', '/api/bank/' + encodeURIComponent(b.id), { used: !b.used, editor: me }).catch((er) => setStatus('Non salvato', 'err', er.message));
-      await load(true);
-    } else if (e.target.closest('[data-bank-del]')) {
-      if (!confirm('Eliminare questa voce dalla banca?')) return;
-      await api('DELETE', '/api/bank/' + encodeURIComponent(b.id)).catch((er) => setStatus('Non salvato', 'err', er.message));
-      await load(true);
-    } else if (e.target.closest('[data-bank-use]')) {
-      openForm(null, todayIso(), b.kind === 'titolo' ? { title: b.text, type: 'idea', stage: 'idea' } : { text: b.text, type: 'idea', stage: 'idea' });
-      pendingBankId = b.id;
-    }
-  }
-
-  /* ---------- Elenco ---------- */
-  function renderFilters() {
-    $('#typeFilter').innerHTML = Object.entries(TYPES).map(([k, t]) =>
-      `<button type="button" class="chip-btn type-${k} ${filters.types.has(k) ? 'on' : ''}" data-type="${k}" aria-pressed="${filters.types.has(k)}">${t.icon} ${esc(t.short)}</button>`).join('');
-  }
-
-  function renderList() {
-    const today = todayIso();
-    const q = filters.q.toLowerCase();
-    const list = sortNotes(notes.filter((n) =>
-      filters.types.has(n.type) &&
-      (!filters.author || n.author === filters.author) &&
-      (filters.period === 'all' || (filters.period === 'past' ? n.date <= today : n.date >= today)) &&
-      (!filters.hideDone || !(TYPES[n.type] && TYPES[n.type].done && n.done)) &&
-      (!q || `${n.title} ${n.text} ${n.link} ${(seriesOf(n) || {}).name || ''}`.toLowerCase().includes(q))
-    ), filters.period !== 'future');
-
-    $('#listCount').textContent = list.length === 1 ? '1 nota' : `${list.length} note`;
-    if (!list.length) { $('#list').innerHTML = '<p class="empty card">Nessuna nota con questi filtri.</p>'; return; }
-    let html = '', group = '';
-    for (const n of list) {
-      const g = n.date.slice(0, 7);
-      if (g !== group) {
-        if (group) html += '</div>';
-        const [y, m] = g.split('-').map(Number);
-        html += `<h3 class="group-title">${MONTHS[m - 1]} ${y}</h3><div class="note-list">`;
-        group = g;
-      }
-      html += noteCard(n, true);
-    }
-    $('#list').innerHTML = html + '</div>';
-  }
-
   function renderAll() {
     const map = byDate();
     applyTheme();
@@ -706,9 +586,6 @@
     renderCalendar(map);
     renderBoard();
     renderSeries();
-    renderBank();
-    renderFilters();
-    renderList();
   }
 
   /* ---------- Modulo nota ---------- */
@@ -766,7 +643,6 @@
   /* note: nota da modificare; date: giorno per una nota nuova; preset: campi già compilati per una nota nuova */
   function openForm(note, date, preset) {
     editing = note || null;
-    pendingBankId = '';
     const p = note || preset || {};
     const f = $('#noteForm');
     f.reset();
@@ -815,7 +691,7 @@
     openForm(null, copy.date, copy);
   }
 
-  function closeForm() { $('#noteDialog').close(); editing = null; pendingBankId = ''; }
+  function closeForm() { $('#noteDialog').close(); editing = null; }
   function formError(msg) { const el = $('#formError'); el.textContent = msg; el.hidden = false; }
 
   async function submitForm(e) {
@@ -845,7 +721,6 @@
     try {
       if (editing) await api('PUT', '/api/notes/' + encodeURIComponent(editing.id), body);
       else await api('POST', '/api/notes', body);
-      if (!editing && pendingBankId) await api('PUT', '/api/bank/' + encodeURIComponent(pendingBankId), { used: true, editor: me }).catch(() => {});
       closeForm();
       await load(true);
     } catch (err) {
@@ -921,7 +796,7 @@
   /* ---------- Eventi ---------- */
   function onContentClick(e) {
     if (e.target.closest('a')) return;
-    if (e.target.closest('#bankList') || e.target.closest('form')) return;
+    if (e.target.closest('form')) return;
     const add = e.target.closest('[data-add]');
     if (add) { openForm(null, add.dataset.add); return; }
     const addStage = e.target.closest('[data-add-stage]');
@@ -1003,7 +878,6 @@
       if (b) goToDay(b.dataset.goto);
     });
     $('main').addEventListener('click', onContentClick);
-    $('#addFromList').addEventListener('click', () => openForm(null, todayIso()));
     $('#addToBoard').addEventListener('click', () => openForm(null, todayIso(), { type: 'idea', stage: 'idea' }));
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && e.target.matches && e.target.matches('[data-id], [data-mine]')) onContentClick(e);
@@ -1033,41 +907,6 @@
     $('#planForm').addEventListener('input', renderPlanPreview);
     $('#planForm').addEventListener('submit', submitPlan);
     $$('[data-close-plan]').forEach((b) => b.addEventListener('click', () => $('#planDialog').close()));
-
-    // banca
-    $('#bankForm').addEventListener('submit', submitBank);
-    $('#bankKind').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-bank-kind]');
-      if (b) { bankKind = b.dataset.bankKind; renderBank(); }
-    });
-    $('#bankKindFilter').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-bank-filter]');
-      if (b) { bankFilters.kind = b.dataset.bankFilter; renderBank(); }
-    });
-    $('#bankTagFilter').addEventListener('change', (e) => { bankFilters.tag = e.target.value; renderBank(); });
-    $('#bankHideUsed').addEventListener('change', (e) => { bankFilters.hideUsed = e.target.checked; renderBank(); });
-    let bt;
-    $('#bankSearch').addEventListener('input', (e) => { clearTimeout(bt); bt = setTimeout(() => { bankFilters.q = e.target.value.trim(); renderBank(); }, 150); });
-    $('#bankList').addEventListener('click', onBankClick);
-
-    // archivio
-    $('#typeFilter').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-type]');
-      if (!b) return;
-      const k = b.dataset.type;
-      if (filters.types.has(k) && filters.types.size === 1) filters.types = new Set(Object.keys(TYPES));
-      else if (filters.types.size === Object.keys(TYPES).length) filters.types = new Set([k]);
-      else if (filters.types.has(k)) filters.types.delete(k);
-      else filters.types.add(k);
-      renderFilters();
-      renderList();
-    });
-    $('#authorFilter').innerHTML += AUTHORS.map((a) => `<option value="${a}">Solo ${a}</option>`).join('');
-    $('#authorFilter').addEventListener('change', (e) => { filters.author = e.target.value; renderList(); });
-    $('#periodFilter').addEventListener('change', (e) => { filters.period = e.target.value; renderList(); });
-    $('#hideDone').addEventListener('change', (e) => { filters.hideDone = e.target.checked; renderList(); });
-    let t;
-    $('#search').addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { filters.q = e.target.value.trim(); renderList(); }, 150); });
 
     // modulo nota
     const onTimeChange = () => {

@@ -32,11 +32,9 @@
       <button class="tab active" data-tab="agenda" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18M8 15h2m4 0h2"/></svg>Agenda</button>
       <button class="tab" data-tab="bacheca" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg>Bacheca</button>
       <button class="tab" data-tab="miniserie" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg>Miniserie</button>
-      <button class="tab" data-tab="banca" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M9 10h6M9 14h6M9 18h3"/></svg>Banca titoli</button>
-      <button class="tab" data-tab="elenco" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2" fill="currentColor"/><circle cx="4.5" cy="12" r="1.2" fill="currentColor"/><circle cx="4.5" cy="18" r="1.2" fill="currentColor"/></svg>Archivio</button>
     </nav>
 
-    <a class="backup-link" href="/api/export" download title="Scarica una copia di tutte le note, miniserie e banca"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>Scarica copia</a>
+    <a class="backup-link" href="/api/export" download title="Scarica una copia di tutte le note e le miniserie"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>Scarica copia</a>
 
     <div class="who" role="group" aria-label="Chi sta scrivendo">
       <span class="who-label">SCRIVO COME</span>
@@ -129,60 +127,7 @@
       <div id="seriesList" class="series-list"></div>
     </section>
 
-    <!-- BANCA -->
-    <section id="tab-banca" class="panel" hidden>
-      <div class="page-heading">
-        <div>
-          <span class="hand-kicker">la banca delle parole</span>
-          <h2>Titoli e frasi</h2>
-          <p>Mettete da parte titoli e frasi quando vi vengono in mente, e pescateli per i prossimi video.</p>
-        </div>
-      </div>
-      <form id="bankForm" class="card bank-form">
-        <div class="segmented" id="bankKind"></div>
-        <label class="field grow"><span>Titolo o frase</span><textarea name="text" rows="2" maxlength="500" placeholder="Es. Mia madre mi ha lasciato sette lettere" required></textarea></label>
-        <label class="field small-field"><span>Genere</span><input name="tag" list="tagList" maxlength="40" placeholder="amore, mistero…"></label>
-        <datalist id="tagList"></datalist>
-        <button class="ctrl primary" type="submit">+ Metti in banca</button>
-      </form>
-      <p id="bankError" class="form-error" hidden></p>
-      <div class="card filters">
-        <input id="bankSearch" type="search" placeholder="Cerca nella banca…" aria-label="Cerca nella banca">
-        <div class="filter-row">
-          <div class="chips" id="bankKindFilter"></div>
-          <select id="bankTagFilter" class="ctrl" aria-label="Genere"><option value="">Tutti i generi</option></select>
-          <label class="check"><input type="checkbox" id="bankHideUsed"> Nascondi quelli già usati</label>
-        </div>
-      </div>
-      <div id="bankList" class="bank-list"></div>
-    </section>
 
-    <!-- ELENCO -->
-    <section id="tab-elenco" class="panel" hidden>
-      <div class="page-heading">
-        <div>
-          <span class="hand-kicker">archivio</span>
-          <h2>Tutto quello che abbiamo scritto</h2>
-          <p>Cerca tra uscite, video e idee di tutte le pagine.</p>
-        </div>
-      </div>
-      <div class="card filters">
-        <input id="search" type="search" placeholder="Cerca nei titoli e nelle note…" aria-label="Cerca">
-        <div class="filter-row">
-          <div class="chips" id="typeFilter"></div>
-          <select id="authorFilter" class="ctrl" aria-label="Filtra per autrice"><option value="">Tutte e due</option></select>
-          <select id="periodFilter" class="ctrl" aria-label="Periodo">
-            <option value="all">Tutte le date</option>
-            <option value="past">Passate e oggi</option>
-            <option value="future">Da oggi in poi</option>
-          </select>
-          <label class="check"><input type="checkbox" id="hideDone"> Nascondi idee e lavori fatti</label>
-          <button class="ctrl primary" id="addFromList">+ Nota</button>
-        </div>
-      </div>
-      <div id="listCount" class="muted small list-count"></div>
-      <div id="list"></div>
-    </section>
   </main>
 
   <!-- MODULO NOTA -->
