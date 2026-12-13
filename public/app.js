@@ -1,507 +1,387 @@
 (function () {
-  const S = window.Schedule;
-  const LOCAL_KEY = 'piano-editoriale-backup';
-  const STATUSES = ['', 'Da fare', 'Montato', 'Programmato', 'Pubblicato'];
-  const WD_SHORT = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
-  const WD_LONG = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
-  const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
-  const MON_SHORT = MONTHS.map((m) => m.slice(0, 3));
+  'use strict';
 
-  let state = null;
-  let saveTimer = null;
-
-  const $ = (sel, el = document) => el.querySelector(sel);
+  const $ = (sel, el) => (el || document).querySelector(sel);
+  const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  function todayIso() {
-    const n = new Date();
-    return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
-  }
-  function parts(iso) { const [y, m, d] = iso.split('-').map(Number); return { y, m, d }; }
-  function niceDate(iso) {
-    if (!iso) return '—';
-    const { y, m, d } = parts(iso);
-    return `${d} ${MON_SHORT[m - 1]}${y !== new Date().getFullYear() ? ' ' + y : ''}`;
-  }
-  function weekRange(mondayIso) {
-    const a = parts(mondayIso);
-    const b = parts(S.add(mondayIso, 6));
-    return a.m === b.m ? `${a.d} – ${b.d} ${MONTHS[b.m - 1]}` : `${a.d} ${MON_SHORT[a.m - 1]} – ${b.d} ${MON_SHORT[b.m - 1]}`;
-  }
-  const fmtClass = (f) => (f === 'Video Lungo' ? 'f-lungo' : f === 'Estratto' ? 'f-estratto' : 'f-libero');
-  const stClass = (s) => 'st-' + (s ? s.toLowerCase().replace(/\s/g, '') : 'vuoto');
-  const wk = (n) => 'w' + (((n % 4) + 4) % 4);
+  const AUTHORS = ['Monica', 'Giulia'];
+  const TYPES = {
+    uscita: { label: 'Uscita pubblicata', short: 'Uscita', icon: '▶' },
+    video: { label: 'Video registrato', short: 'Video fatto', icon: '●' },
+    idea: { label: 'Idea / da fare', short: 'Idea', icon: '✦' }
+  };
+  const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+  const WEEKDAYS = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
+  const ME_KEY = 'agenda-autrice';
+  const CACHE_KEY = 'agenda-note-copia';
+  const REFRESH_MS = 30000;
 
-  /* ---------- Salvataggio ---------- */
-  function setSaveLabel(text, cls, detail) {
+  let notes = [];
+  let me = localStorage.getItem(ME_KEY);
+  if (!AUTHORS.includes(me)) me = AUTHORS[0];
+  let selected = todayIso();
+  let month = selected.slice(0, 7);
+  let editing = null; // nota in modifica (null = nuova)
+  let formType = 'uscita';
+  let formAuthor = me;
+  const filters = { types: new Set(Object.keys(TYPES)), author: '', period: 'all', q: '', hideDone: false };
+
+  /* ---------- Date ---------- */
+  function todayIso() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  function toDate(iso) { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); }
+  function iso(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+  function longDate(s) { const d = toDate(s); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; }
+  function weekday(s) { return WEEKDAYS[toDate(s).getDay()]; }
+  function stamp(t) {
+    if (!t) return '';
+    const d = new Date(t);
+    return `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)} alle ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+
+  /* ---------- Stato salvataggio ---------- */
+  function setStatus(text, cls, detail) {
     const el = $('#saveState');
     el.className = 'save ' + (cls || '');
     $('b', el).textContent = text;
     el.title = detail || text;
     const banner = $('#errorBanner');
-    if (detail && cls === 'err') { banner.textContent = '⚠️ ' + detail; banner.hidden = false; }
+    if (detail && (cls === 'err' || cls === 'warn')) { banner.textContent = '⚠️ ' + detail; banner.hidden = false; }
     else banner.hidden = true;
   }
-  function scheduleSave() {
-    try { localStorage.setItem(LOCAL_KEY, JSON.stringify(state)); } catch (e) { /* ignora */ }
-    setSaveLabel('Salvataggio…', 'pending');
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(save, 700);
+
+  async function api(method, url, body) {
+    const res = await fetch(url, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.detail || json.error || 'Errore del server');
+    return json;
   }
-  async function save() {
+
+  async function load(quiet) {
     try {
-      const res = await fetch('/api/state', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ data: state })
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.detail || json.error || 'Errore del server');
-      setSaveLabel(json.database ? 'Salvato' : 'Senza database', json.database ? 'ok' : 'warn',
-        json.database ? '' : 'Il server non ha le variabili Supabase: i dati si perdono al riavvio.');
+      const json = await api('GET', '/api/notes');
+      notes = Array.isArray(json.notes) ? json.notes : [];
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify(notes)); } catch (e) { /* ignora */ }
+      if (json.database) setStatus('Sincronizzato', 'ok');
+      else setStatus('Senza database', 'warn', 'Il server non ha le variabili Supabase: le note si perdono al riavvio.');
     } catch (e) {
-      setSaveLabel('Non salvato', 'err', 'Salvataggio non riuscito: ' + e.message);
-      clearTimeout(saveTimer);
-      saveTimer = setTimeout(save, 8000);
-    }
-  }
-  async function load() {
-    try {
-      const res = await fetch('/api/state');
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.detail || json.error);
-      if (json.data) {
-        state = json.data;
-        setSaveLabel(json.database ? 'Salvato' : 'Senza database', json.database ? 'ok' : 'warn');
-      } else {
-        state = JSON.parse(JSON.stringify(window.SEED_STATE));
-        await save();
+      if (!quiet || !notes.length) {
+        try { notes = JSON.parse(localStorage.getItem(CACHE_KEY)) || notes; } catch (er) { /* ignora */ }
       }
-    } catch (e) {
-      let backup = null;
-      try { backup = JSON.parse(localStorage.getItem(LOCAL_KEY)); } catch (er) { /* ignora */ }
-      state = backup || JSON.parse(JSON.stringify(window.SEED_STATE));
-      setSaveLabel('Offline', 'err', 'Impossibile leggere i dati dal server: ' + e.message + '. Sto usando la copia salvata su questo dispositivo.');
+      setStatus('Offline', 'err', 'Impossibile leggere le note dal server (' + e.message + '). Vedi l\'ultima copia salvata su questo dispositivo.');
     }
-    state.days = state.days || {};
-    state.longVideos = Array.isArray(state.longVideos) ? state.longVideos : [];
-    state.rules = Object.assign({}, S.DEFAULT_RULES, state.rules || {});
-    S.migrateSlot13(state, todayIso());
-  }
-  function dayData(date) {
-    if (!state.days[date]) state.days[date] = {};
-    return state.days[date];
+    renderAll();
   }
 
-  /* ---------- Pezzi riutilizzabili ---------- */
-  function select(options, value, attrs, cls) {
-    return `<select ${attrs} class="${cls || ''}">` + options.map(([v, l]) =>
-      `<option value="${esc(v)}"${v === value ? ' selected' : ''}>${esc(l)}</option>`).join('') + '</select>';
+  /* ---------- Pezzi comuni ---------- */
+  function sortNotes(list, desc) {
+    return list.slice().sort((a, b) => {
+      const k = (a.date + (a.time || '99:99')).localeCompare(b.date + (b.time || '99:99'));
+      return (desc ? -k : k) || (a.createdAt || '').localeCompare(b.createdAt || '');
+    });
   }
-  function statusSel(field, date, value) {
-    return select(STATUSES.map((s) => [s, s || 'Stato']), value, `data-date="${date}" data-field="${field}" aria-label="Stato"`, 'status ' + stClass(value));
-  }
-  function formatSel(d) {
-    const opts = [['', `Auto · ${d.auto13}`], ['Video Lungo', 'Video Lungo'], ['Estratto', 'Estratto'], ['Libero', 'Libero']];
-    return select(opts, d.choice13, `data-date="${d.date}" data-field="choice13" aria-label="Formato 13:00"${d.fixed13 ? ' disabled title="Cambia lo stato per sbloccare la data"' : ''}`, 'fmt ' + fmtClass(d.format13));
-  }
-  function bell(n) {
-    const cls = n === 'ON' ? 'on' : n === 'OFF' ? 'off' : '';
-    return `<span class="bell ${cls}" title="Notifiche iscritti"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg> ${n}</span>`;
-  }
-  function epTag(d) {
-    return `<span class="ep${/finale/.test(d.ep21) ? ' finale' : ''}">${esc(d.ep21)}</span>`;
+  function notesOn(date) { return sortNotes(notes.filter((n) => n.date === date)); }
+
+  function noteCard(n, showDate) {
+    const t = TYPES[n.type] || TYPES.idea;
+    const edited = n.updatedBy && n.updatedAt && n.updatedAt !== n.createdAt && n.updatedBy !== n.author
+      ? ` · modificata da ${esc(n.updatedBy)}` : '';
+    return `<article class="note type-${esc(n.type)} ${n.done ? 'is-done' : ''}" data-id="${esc(n.id)}" tabindex="0">
+      <div class="note-top">
+        <span class="tag type-${esc(n.type)}">${t.icon} ${esc(t.short)}${n.type === 'idea' && n.done ? ' · fatta' : ''}</span>
+        ${showDate ? `<span class="note-date">${esc(weekday(n.date).slice(0, 3))} ${esc(longDate(n.date))}</span>` : ''}
+        ${n.time ? `<span class="note-time">${esc(n.time)}</span>` : ''}
+        <span class="author a-${esc(n.author.toLowerCase())}" title="Scritta da ${esc(n.author)}">${esc(n.author)}</span>
+      </div>
+      ${n.title ? `<h3>${esc(n.title)}</h3>` : ''}
+      ${n.text ? `<p class="note-text">${esc(n.text)}</p>` : ''}
+      ${n.link ? `<a class="note-link" href="${esc(n.link)}" target="_blank" rel="noopener noreferrer">${esc(n.link.replace(/^https?:\/\//, ''))}</a>` : ''}
+      ${edited ? `<p class="muted small">${edited.slice(3)}</p>` : ''}
+    </article>`;
   }
 
-  function longStatus(v) {
-    return select(STATUSES.map(s => [s,s || 'Stato']), v.status || '', `data-long-status="${esc(v.id)}" aria-label="Stato video lungo"`, 'status ' + stClass(v.status));
+  /* ---------- Intestazione ---------- */
+  function renderWho() {
+    $('#whoButtons').innerHTML = AUTHORS.map((a) =>
+      `<button type="button" class="who-btn a-${a.toLowerCase()} ${a === me ? 'active' : ''}" data-who="${a}" aria-pressed="${a === me}">${a}</button>`).join('');
   }
-  function status13(key, date, value) {
-    return select(STATUSES.map(s => [s, s || 'Stato']), value,
-      `data-slot13-key="${esc(key)}" data-date="${date}" aria-label="Stato contenuto delle 13:00"`, 'status ' + stClass(value));
-  }
-  function extras(d) {
-    const videos = (d.longVideos || []).filter(v => v.id !== d.manual13Id);
-    const cards = [
-      ...videos.map(v => `<div class="long-extra"><span class="chip f-lungo">Video lungo · ${esc(v.time)}</span><strong>${esc(v.title)}</strong>${longStatus(v)}</div>`),
-      ...d.extraCompilations.map(v => `<div class="long-extra"><span class="chip f-lungo">Video da miniserie · 13:00</span><strong>${esc(v.title)}</strong>${status13(v.key, d.date, v.status)}</div>`)
-    ];
-    return cards.length ? `<div class="long-extras">${cards.join('')}</div>` : '';
-  }
-  function slot13Status(d) {
-    const v = (d.longVideos || []).find(v => v.id === d.manual13Id);
-    return v ? longStatus(v) : d.key13 ? status13(d.key13, d.date, d.st13) : '';
-  }
-  function slotWarnings(d) {
-    return [
-      d.conflict13 ? 'Più contenuti alle 13:00: controlla le date in YouTube Studio.' : '',
-      d.legacy13 ? `Vecchio stato non abbinato: ${d.legacy13}. Verifica in YouTube Studio.` : ''
-    ].filter(Boolean).map(message => `<p class="slot-warning">${esc(message)}</p>`).join('');
-  }
-  /* ---------- Oggi ---------- */
-  function renderHero(d) {
-    const el = $('#todayHero');
-    if (!d) { el.innerHTML = ''; el.hidden = true; return; }
-    el.hidden = false;
-    const { d: dd, m } = parts(d.date);
-    el.innerHTML = `
-      <div class="hero-date">
-        <span class="k">Programma di oggi</span>
-        <span class="d">${dd}</span>
-        <span class="m">${WD_LONG[d.weekday]} · ${MONTHS[m - 1]}</span>
-      </div>
-      <div class="tile t13">
-        <div class="tile-head"><span class="tile-time">13:00</span>${bell(d.notify13)}</div>
-        <div>${formatSel(d)}</div>
-        <div class="tile-caption">CONTENUTO A ROTAZIONE</div><div class="tile-body">${esc(d.content13) || '<span class="muted">Nessun contenuto</span>'}</div>
-        <div class="tile-foot">${d.format13 !== 'Libero' ? slot13Status(d) : ''}</div>
-        ${slotWarnings(d)}
-      </div>
-      <div class="tile t1830">
-        <div class="tile-head"><span class="tile-time">18:30</span>${bell('ON')}</div>
-        <div class="tile-caption">SHORT AUTOCONCLUSIVO</div><input class="title-input" aria-label="Titolo autoconclusivo" placeholder="Titolo autoconclusivo…" value="${esc(d.title1830)}" data-date="${d.date}" data-field="title1830">
-        <div class="tile-foot">${statusSel('st1830', d.date, d.st1830)}</div>
-      </div>
-      <div class="tile t21">
-        <div class="tile-head"><span class="tile-time">21:00</span>${d.series21 ? epTag(d) : ''}</div>
-        <div class="tile-caption">EPISODIO MINISERIE</div><div class="tile-body">${d.series21 ? esc(d.series21) : '<span class="muted">Pausa</span>'}</div>
-        <div class="tile-foot">${d.series21 ? statusSel('st21', d.date, d.st21) : ''}</div>
-      </div>${extras(d)}`;
+
+  function renderLegend() {
+    $('#legend').innerHTML = Object.entries(TYPES).map(([k, t]) =>
+      `<span class="legend-item"><i class="dot type-${k}"></i>${esc(t.label)}</span>`).join('');
   }
 
   /* ---------- Calendario ---------- */
-  function rowHtml(d, today) {
-    const { d: dd } = parts(d.date);
-    const weekend = d.weekday === 0 || d.weekday === 6;
-    return `
-      <div class="drow${d.date === today ? ' today' : ''}${d.date < today ? ' past' : ''}${weekend ? ' weekend' : ''}" id="d-${d.date}">
-        <div class="c-day">
-          <div class="day-id"><span class="dnum">${dd}</span><span class="dname">${WD_SHORT[d.weekday]}</span></div>
-          ${d.date === today ? '<span class="today-badge">Oggi</span>' : ''}
-          <input class="note" placeholder="+ nota" value="${esc(d.note)}" data-date="${d.date}" data-field="note">
-        </div>
-        <div class="c-slot s13">
-          <span class="slot-label">13:00</span>
-          <div class="slot-top">${formatSel(d)}${bell(d.notify13)}</div>
-          <div class="slot-text${d.content13 ? '' : ' empty'}">${esc(d.content13) || 'Nessun contenuto'}</div>
-          ${d.format13 !== 'Libero' ? `<div class="slot-foot">${slot13Status(d)}</div>` : ''}
-          ${slotWarnings(d)}
-        </div>
-        <div class="c-slot s1830">
-          <span class="slot-label">18:30</span>
-          <input class="title-input" placeholder="Titolo autoconclusivo…" value="${esc(d.title1830)}" data-date="${d.date}" data-field="title1830">
-          <div class="slot-foot">${statusSel('st1830', d.date, d.st1830)}</div>
-        </div>
-        <div class="c-slot s21">
-          <span class="slot-label">21:00</span>
-          ${d.series21
-            ? `<div class="slot-top">${epTag(d)}</div><div class="slot-text">${esc(d.series21)}</div><div class="slot-foot">${statusSel('st21', d.date, d.st21)}</div>`
-            : '<div class="slot-text empty">Pausa</div>'}
-        </div>
-        ${extras(d)}
-      </div>`;
-  }
-
   function renderCalendar() {
+    const [y, m] = month.split('-').map(Number);
+    $('#monthTitle').textContent = `${MONTHS[m - 1]} ${y}`;
+    const first = new Date(y, m - 1, 1);
+    const start = new Date(first);
+    start.setDate(1 - ((first.getDay() + 6) % 7));
     const today = todayIso();
-    const showPast = $('#showPast').checked;
-    const start = state.calendarStart || today;
-    const base = today > start ? today : start;
-    const from = showPast ? start : S.mondayOf(base) < start ? start : S.mondayOf(base);
-    const to = S.add(base, Number(state.daysAhead || 60));
-    const { days } = S.computeCalendar(state, from, to);
+    const byDate = {};
+    for (const n of notes) (byDate[n.date] = byDate[n.date] || []).push(n);
 
-    renderHero(days.find((d) => d.date === today));
-    // Riepilogo derivato esclusivamente dal calendario, senza modificare i dati.
-    const upcoming = days.filter(d => d.date >= base && d.date < S.add(base, 7));
-    const slots = upcoming.flatMap(d => [
-      ...(d.key13 ? [d.st13] : []),
-      ...d.extraCompilations.map(v => v.status),
-      ...(d.longVideos || []).map(v => v.status || ''),
-      d.st1830, ...(d.series21 ? [d.st21] : [])
-    ]);
-    const done = slots.filter(s => s === 'Pubblicato').length;
-    const ready = slots.filter(s => s === 'Programmato' || s === 'Montato').length;
-    const metrics = [
-      ['calendar', 'Uscite previste', slots.length, 'Nei prossimi 7 giorni'],
-      ['check', 'Pubblicate', done, 'Contenuti già online'],
-      ['clock', 'Pronte o programmate', ready, 'Montate o pianificate'],
-      ['layers', 'Da completare', slots.length - done - ready, 'Contenuti ancora da preparare']
-    ];
-    const paths = {
-      calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18"/>',
-      check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
-      clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-      layers: '<path d="m12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5"/>'
-    };
-    $('#weekOverview').innerHTML = metrics.map(([key,label,value,caption]) =>
-      `<article class="metric metric-${key}"><div class="metric-top"><span>${label}</span><span class="metric-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[key]}</svg></span></div><strong>${value}</strong><small>${caption}</small></article>`
-    ).join('');
-
-
-    const weeks = [];
-    days.forEach((d) => {
-      const mon = S.mondayOf(d.date);
-      let w = weeks[weeks.length - 1];
-      if (!w || w.monday !== mon) { w = { monday: mon, index: d.week, days: [] }; weeks.push(w); }
-      w.days.push(d);
-    });
-
-    $('#calendar').innerHTML = weeks.map((w) => {
-      const lunghi = w.days.reduce((n,d) => n + (d.format13 === 'Video Lungo' && !d.manual13Id ? 1 : 0) + (d.longVideos || []).length, 0);
-      const estratti = w.days.filter((d) => d.format13 === 'Estratto').length;
-      return `
-      <section class="week ${wk(w.index)}">
-        <header class="week-head">
-          <div class="week-title"><span class="week-bar"></span><h3>${weekRange(w.monday)}</h3></div>
-          <div class="week-meta">
-            ${lunghi ? `<span class="chip f-lungo">${lunghi} ${lunghi === 1 ? 'lungo' : 'lunghi'}</span>` : ''}
-            ${estratti ? `<span class="chip f-estratto">${estratti} estratti</span>` : ''}
-          </div>
-        </header>
-        <div class="grid-head">
-          <div>Giorno</div>
-          <div><span class="dot t13"></span>13:00 · Rotazione</div>
-          <div><span class="dot t1830"></span>18:30 · Autoconclusivo</div>
-          <div><span class="dot t21"></span>21:00 · Miniserie</div>
-        </div>
-        ${w.days.map((d) => rowHtml(d, today)).join('')}
-      </section>`;
-    }).join('') || '<p class="muted">Nessun giorno da mostrare.</p>';
+    let html = '';
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(start);
+      d.setDate(start.getDate() + i);
+      const key = iso(d);
+      const list = sortNotes(byDate[key] || []);
+      const out = d.getMonth() !== m - 1;
+      if (i === 35 && out) break; // niente sesta riga vuota
+      const shown = list.slice(0, 3).map((n) =>
+        `<span class="mini type-${esc(n.type)} ${n.done ? 'is-done' : ''}"><b class="ini a-${esc(n.author.toLowerCase())}">${esc(n.author[0])}</b>${esc(n.title || n.text || TYPES[n.type].short)}</span>`).join('');
+      const more = list.length > 3 ? `<span class="more">+${list.length - 3}</span>` : '';
+      const dots = list.map((n) => `<i class="dot type-${esc(n.type)}"></i>`).join('');
+      html += `<button type="button" class="cell ${out ? 'out' : ''} ${key === today ? 'today' : ''} ${key === selected ? 'sel' : ''}" data-date="${key}" aria-label="${d.getDate()} ${MONTHS[d.getMonth()]}: ${list.length} note">
+        <span class="num">${d.getDate()}</span>
+        <span class="minis">${shown}${more}</span>
+        <span class="dots">${dots}</span>
+      </button>`;
+    }
+    $('#calGrid').innerHTML = html;
   }
 
-  /* ---------- Miniserie ---------- */
-  function dateMode(s, field, computed, noneLabel) {
-    const v = s[field] || '';
-    const mode = v === 'none' ? 'none' : v ? 'date' : 'auto';
-    return `
-      <div class="dm">
-        ${select([['auto', `Auto${computed ? ' · ' + niceDate(computed) : ''}`], ['date', 'Scegli data'], ['none', noneLabel]], mode, `data-id="${s.id}" data-mode="${field}"`)}
-        ${mode === 'date' ? `<input type="date" value="${esc(v)}" data-id="${s.id}" data-date-field="${field}">` : ''}
-      </div>`;
+  function renderDay() {
+    $('#dayWeekday').textContent = weekday(selected).toUpperCase() + (selected === todayIso() ? ' · OGGI' : '');
+    $('#dayTitle').textContent = longDate(selected);
+    const list = notesOn(selected);
+    $('#dayNotes').innerHTML = list.length
+      ? list.map((n) => noteCard(n, false)).join('')
+      : '<p class="empty">Nessuna nota in questo giorno.<br>Premi <b>+ Nota</b> per aggiungerne una.</p>';
   }
 
-  function overrideField(s, key, label, min, max) {
-    return `<label class="override-field">${label}<input type="number" min="${min}" max="${max}" step="1" data-id="${esc(s.id)}" data-srule="${key}" value="${esc(s[key] ?? '')}" placeholder="${state.rules[key]}"></label>`;
-  }
-  function renderSeries() {
-    const computed = S.computeSeries(state);
-    $('#seriesList').innerHTML = state.series.map((s, i) => {
-      const c = computed[i];
-      const airs = s.airs21 !== false;
-      return `
-      <div class="series-card">
-        <div class="series-top">
-          <span class="num">${i + 1}</span>
-          <input class="series-title" value="${esc(s.title)}" placeholder="Titolo miniserie" data-id="${s.id}" data-sfield="title">
-          <div class="series-actions">
-            <button class="icon" data-move="up" data-id="${s.id}" title="Sposta su" ${i === 0 ? 'disabled' : ''}>↑</button>
-            <button class="icon" data-move="down" data-id="${s.id}" title="Sposta giù" ${i === state.series.length - 1 ? 'disabled' : ''}>↓</button>
-            <button class="icon danger" data-del="${s.id}" title="Elimina">✕</button>
-          </div>
-        </div>
-        <p class="series-hint muted small">Numeri personalizzati · lascia vuoto per usare le regole generali.</p>
-        <div class="series-grid">
-          <div class="cell">
-            <div class="cell-title"><span class="dot t21" style="width:8px;height:8px;border-radius:3px;display:inline-block"></span>21:00 · Episodi</div>
-            <label class="check"><input type="checkbox" data-id="${s.id}" data-sfield="airs21" ${airs ? 'checked' : ''}> Va in onda alle 21:00</label>
-            ${overrideField(s, "episodes", "Numero episodi", 1, 30)}
-            ${airs ? `
-              <div class="dm">
-                <span class="lbl">Inizio</span>
-                <input type="date" value="${esc(s.start || '')}" data-id="${s.id}" data-sfield="start">
-                ${s.start ? `<button class="link" data-clear="${s.id}">torna ad auto</button>` : `<span class="auto">auto · ${niceDate(c.start)}</span>`}
-              </div>
-              <div class="dm"><span class="lbl">Finale</span><span class="val">${niceDate(c.finale)}</span></div>`
-            : '<p class="muted small">Già uscita: niente episodi alle 21:00.</p>'}
-          </div>
-          <div class="cell">
-            <div class="cell-title"><span class="chip f-lungo" style="padding:2px 8px">13:00</span>Video Lungo</div>
-            ${overrideField(s, "lungoAfter", "Attesa dal finale (giorni)", 0, 30)}
-            ${dateMode(s, 'lungo', s.lungo ? null : c.lungo, 'Nessun lungo')}
-          </div>
-          <div class="cell">
-            <div class="cell-title"><span class="chip f-estratto" style="padding:2px 8px">13:00</span>Estratti</div>
-            ${overrideField(s, "extracts", "Numero Shorts estratti", 0, 20)}
-            ${overrideField(s, "extractsAfter", "Attesa dal lungo (giorni)", 0, 30)}
-            ${dateMode(s, 'estratti', s.estratti ? null : c.estratti, 'Nessun estratto')}
-          </div>
-        </div>
-      </div>`;
-    }).join('');
+  /* ---------- Elenco ---------- */
+  function renderFilters() {
+    $('#typeFilter').innerHTML = Object.entries(TYPES).map(([k, t]) =>
+      `<button type="button" class="chip type-${k} ${filters.types.has(k) ? 'on' : ''}" data-type="${k}" aria-pressed="${filters.types.has(k)}">${t.icon} ${esc(t.short)}</button>`).join('');
   }
 
-  function renderRules() {
-    document.querySelectorAll('[data-rule]').forEach((el) => { el.value = state.rules[el.dataset.rule]; });
-    document.querySelectorAll('[data-rule-preview]').forEach(el => { el.textContent = state.rules[el.dataset.rulePreview]; });
-    $('#longExtracts').placeholder = state.rules.extracts;
-    $('#longExtractsAfter').placeholder = state.rules.extractsAfter;
-    $('#daysAhead').value = String(state.daysAhead || 60);
-  }
-  let editingLong = null;
-  function resetLongForm() {
-    editingLong = null;
-    $('#longForm').reset();
-    $('#longDate').value = todayIso();
-    $('#longSubmit').textContent = '+ Aggiungi video';
-    $('#longCancel').hidden = true;
-  }
-  function renderLongVideos() {
-    const sorted = [...state.longVideos].sort((a,b) => (a.date+a.time).localeCompare(b.date+b.time));
-    $('#longList').innerHTML = sorted.length ? sorted.map(v => `<article class="long-card"><div class="long-date"><strong>${esc(niceDate(v.date))}</strong><small>${esc(v.time)}</small></div><div class="long-info"><span class="eyebrow">VIDEO LUNGO</span><h3>${esc(v.title)}</h3>${longStatus(v)}<p class="muted small">${S.ruleValue(v,state.rules,"extracts")} Shorts · attesa ${S.ruleValue(v,state.rules,"extractsAfter")} giorni</p></div><div class="long-actions"><button class="ctrl" data-long-edit="${esc(v.id)}">Modifica</button><button class="icon danger" title="Elimina video" aria-label="Elimina video" data-long-delete="${esc(v.id)}">✕</button></div></article>`).join('') : '<p class="long-empty">Nessun video lungo indipendente. Aggiungi il primo con il modulo qui sopra.</p>';
-    $('#linkedLongList').innerHTML = S.computeSeries(state).filter(s => s.lungo).map(s => `<article class="long-card"><div class="long-date"><strong>${esc(niceDate(s.lungo))}</strong><small>13:00</small></div><div class="long-info"><span class="eyebrow">DA MINISERIE</span><h3>${esc(s.title)}</h3><p class="muted small">${s.estratti ? s.extracts : 0} Shorts · attesa ${s.extractsAfter} giorni</p></div><button class="ctrl" data-edit-linked>Miniserie</button></article>`).join('') || '<p class="muted">Nessun video da miniserie pianificato.</p>';
-  }
-  function renderAll() { renderCalendar(); renderSeries(); renderRules(); renderLongVideos(); }
-  function findSeries(id) { return state.series.find((s) => s.id === id); }
+  function renderList() {
+    const today = todayIso();
+    const q = filters.q.toLowerCase();
+    const list = sortNotes(notes.filter((n) =>
+      filters.types.has(n.type) &&
+      (!filters.author || n.author === filters.author) &&
+      (filters.period === 'all' || (filters.period === 'past' ? n.date <= today : n.date >= today)) &&
+      (!filters.hideDone || !(n.type === 'idea' && n.done)) &&
+      (!q || `${n.title} ${n.text} ${n.link}`.toLowerCase().includes(q))
+    ), filters.period !== 'future');
 
-  /* ---------- Eventi ---------- */
-  function onDayChange(e) {
-    const { date, field, slot13Key } = e.target.dataset;
-    if (date && slot13Key) {
-      const status = e.target.value;
-      if (status) state.slot13Statuses[slot13Key] = { date, status };
-      else delete state.slot13Statuses[slot13Key];
-      scheduleSave();
-      renderCalendar();
+    $('#listCount').textContent = list.length === 1 ? '1 nota' : `${list.length} note`;
+    if (!list.length) {
+      $('#list').innerHTML = '<p class="empty card">Nessuna nota con questi filtri.</p>';
       return;
     }
-    if (!date || !field) return;
-    dayData(date)[field] = e.target.value;
-    scheduleSave();
-    if (field === 'choice13' || field.startsWith('st')) renderCalendar();
+    let html = '';
+    let group = '';
+    for (const n of list) {
+      const g = n.date.slice(0, 7);
+      if (g !== group) {
+        if (group) html += '</div>';
+        const [y, m] = g.split('-').map(Number);
+        html += `<h3 class="group-title">${MONTHS[m - 1]} ${y}</h3><div class="note-list">`;
+        group = g;
+      }
+      html += noteCard(n, true);
+    }
+    $('#list').innerHTML = html + '</div>';
   }
-  function onDayInput(e) {
-    const { date, field } = e.target.dataset;
-    if (!date || !(field === 'title1830' || field === 'note')) return;
-    dayData(date)[field] = e.target.value;
-    // tiene allineati hero e calendario senza ridisegnare (non perde il cursore)
-    document.querySelectorAll(`[data-date="${date}"][data-field="${field}"]`).forEach((el) => { if (el !== e.target) el.value = e.target.value; });
-    scheduleSave();
+
+  function renderAll() {
+    renderWho();
+    renderCalendar();
+    renderDay();
+    renderFilters();
+    renderList();
+  }
+
+  /* ---------- Modulo nota ---------- */
+  function renderChoices() {
+    $('#typeChoice').innerHTML = Object.entries(TYPES).map(([k, t]) =>
+      `<button type="button" class="seg type-${k} ${k === formType ? 'on' : ''}" data-ftype="${k}" aria-pressed="${k === formType}">${t.icon} ${esc(t.label)}</button>`).join('');
+    $('#authorChoice').innerHTML = AUTHORS.map((a) =>
+      `<button type="button" class="seg a-${a.toLowerCase()} ${a === formAuthor ? 'on' : ''}" data-fauthor="${a}" aria-pressed="${a === formAuthor}">${a}</button>`).join('');
+    $('#doneWrap').hidden = formType !== 'idea';
+  }
+
+  function openForm(note, date) {
+    editing = note || null;
+    const f = $('#noteForm');
+    f.reset();
+    formType = note ? note.type : 'uscita';
+    formAuthor = note ? note.author : me;
+    f.date.value = note ? note.date : (date || selected);
+    f.time.value = note ? note.time || '' : '';
+    f.title.value = note ? note.title || '' : '';
+    f.text.value = note ? note.text || '' : '';
+    f.link.value = note ? note.link || '' : '';
+    f.done.checked = Boolean(note && note.done);
+    $('#formTitle').textContent = note ? 'Modifica nota' : 'Nuova nota';
+    $('#deleteNote').hidden = !note;
+    $('#formError').hidden = true;
+    $('#formMeta').textContent = note
+      ? `Creata da ${note.author}${note.createdAt ? ' il ' + stamp(note.createdAt) : ''}` +
+        (note.updatedAt && note.updatedAt !== note.createdAt ? ` · ultima modifica ${note.updatedBy ? 'di ' + note.updatedBy + ' ' : ''}il ${stamp(note.updatedAt)}` : '')
+      : '';
+    renderChoices();
+    $('#noteDialog').showModal();
+    setTimeout(() => f.title.focus(), 30);
+  }
+
+  function closeForm() { $('#noteDialog').close(); editing = null; }
+
+  function formError(msg) { const el = $('#formError'); el.textContent = msg; el.hidden = false; }
+
+  async function submitForm(e) {
+    e.preventDefault();
+    const f = $('#noteForm');
+    const body = {
+      type: formType,
+      author: formAuthor,
+      editor: me,
+      date: f.date.value,
+      time: f.time.value,
+      title: f.title.value.trim(),
+      text: f.text.value.trim(),
+      link: f.link.value.trim(),
+      done: formType === 'idea' && f.done.checked
+    };
+    if (!body.date) return formError('Scegli una data.');
+    if (!body.title && !body.text) return formError('Scrivi almeno un titolo o una nota.');
+    const btn = $('#saveNote');
+    btn.disabled = true;
+    setStatus('Salvataggio…', 'pending');
+    try {
+      const json = editing
+        ? await api('PUT', '/api/notes/' + encodeURIComponent(editing.id), body)
+        : await api('POST', '/api/notes', body);
+      selected = json.note.date;
+      month = selected.slice(0, 7);
+      closeForm();
+      await load(true);
+    } catch (err) {
+      formError('Non salvata: ' + err.message);
+      setStatus('Non salvato', 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function deleteCurrent() {
+    if (!editing) return;
+    if (!confirm('Eliminare questa nota? Non si può annullare.')) return;
+    setStatus('Salvataggio…', 'pending');
+    try {
+      await api('DELETE', '/api/notes/' + encodeURIComponent(editing.id));
+      closeForm();
+      await load(true);
+    } catch (err) {
+      formError('Non eliminata: ' + err.message);
+      setStatus('Non salvato', 'err');
+    }
+  }
+
+  /* ---------- Eventi ---------- */
+  function shiftMonth(n) {
+    const [y, m] = month.split('-').map(Number);
+    const d = new Date(y, m - 1 + n, 1);
+    month = iso(d).slice(0, 7);
+    renderCalendar();
+  }
+
+  function openNoteFrom(e) {
+    if (e.target.closest('a')) return;
+    const card = e.target.closest('.note');
+    if (!card) return;
+    const n = notes.find((x) => x.id === card.dataset.id);
+    if (n) openForm(n);
   }
 
   function bind() {
-    $('#longForm').addEventListener('submit', e => {
-      e.preventDefault();
-      if (!state) return;
-      const title = $('#longTitle').value.trim(), date = $('#longDate').value, time = $('#longTime').value;
-      if (!title || !date || !time) return;
-      if (date < (state.calendarStart || todayIso())) { alert('Scegli una data non precedente all’inizio del calendario.'); return; }
-      const existing = state.longVideos.find(v => v.id === editingLong);
-      const video = existing || {id:'v'+Date.now(),status:''};
-      Object.assign(video, {title,date,time});
-      for (const [key, selector] of [['extracts','#longExtracts'], ['extractsAfter','#longExtractsAfter']]) {
-        const input = $(selector);
-        if (input.value === '') delete video[key]; else video[key] = Number(input.value);
-      }
-      if (!existing) state.longVideos.push(video);
-      scheduleSave(); resetLongForm(); renderAll();
-    });
-    $('#longCancel').addEventListener('click', resetLongForm);
-    $('#longList').addEventListener('click', e => {
-      const b = e.target.closest('button');
-      if (!b) return;
-      const v = state.longVideos.find(v => v.id === (b.dataset.longEdit || b.dataset.longDelete));
-      if (!v) return;
-      if (b.dataset.longEdit) {
-        editingLong = v.id; $('#longTitle').value = v.title; $('#longDate').value = v.date; $('#longTime').value = v.time;
-        $('#longExtracts').value = v.extracts ?? ''; $('#longExtractsAfter').value = v.extractsAfter ?? '';
-        $('#longSubmit').textContent = 'Salva modifiche' ; $('#longCancel').hidden = false; $('#longTitle').focus();
-      } else if (confirm('Eliminare questo video lungo?')) {
-        state.longVideos = state.longVideos.filter(x => x.id !== v.id);
-        if (editingLong === v.id) resetLongForm();
-        scheduleSave(); renderAll();
-      }
-    });
-    $('#linkedLongList').addEventListener('click', e => {
-      if (e.target.closest('[data-edit-linked]')) $('[data-tab="miniserie"]').click();
-    });
-    document.addEventListener('change', e => {
-      if (!e.target.dataset.longStatus || !state) return;
-      const v = state.longVideos.find(v => v.id === e.target.dataset.longStatus);
-      if (v) { v.status = e.target.value; scheduleSave(); renderCalendar(); renderLongVideos(); }
-    });
-
-    document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => {
-      document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === t));
-      document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === t.dataset.tab));
-      window.scrollTo(0, 0);
+    $$('.tab').forEach((t) => t.addEventListener('click', () => {
+      $$('.tab').forEach((x) => x.classList.toggle('active', x === t));
+      $$('.panel').forEach((p) => { p.hidden = p.id !== 'tab-' + t.dataset.tab; });
     }));
 
-    $('#goToday').addEventListener('click', () => {
-      const el = document.getElementById('d-' + todayIso());
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-    $('#showPast').addEventListener('change', renderCalendar);
-    $('#daysAhead').addEventListener('change', (e) => { state.daysAhead = Number(e.target.value); scheduleSave(); renderCalendar(); });
-
-    ['#calendar', '#todayHero'].forEach((sel) => {
-      $(sel).addEventListener('change', onDayChange);
-      $(sel).addEventListener('input', onDayInput);
-    });
-
-    const list = $('#seriesList');
-    list.addEventListener('input', (e) => {
-      const { id, sfield } = e.target.dataset;
-      if (id && sfield === 'title') { findSeries(id).title = e.target.value; scheduleSave(); renderCalendar(); renderLongVideos(); }
-    });
-    list.addEventListener('change', (e) => {
-      const t = e.target;
-      const s = findSeries(t.dataset.id);
-      if (!s) return;
-      if (t.dataset.sfield === 'airs21') s.airs21 = t.checked;
-      else if (t.dataset.sfield === 'start') s.start = t.value || '';
-      else if (t.dataset.srule) {
-        if (!t.checkValidity()) { t.reportValidity(); renderSeries(); return; }
-        if (t.value === '') delete s[t.dataset.srule]; else s[t.dataset.srule] = Number(t.value);
-      }
-      else if (t.dataset.mode) {
-        const f = t.dataset.mode;
-        s[f] = t.value === 'none' ? 'none' : t.value === 'date' ? (s[f] && s[f] !== 'none' ? s[f] : todayIso()) : '';
-      } else if (t.dataset.dateField) s[t.dataset.dateField] = t.value || '';
-      else return;
-      scheduleSave();
-      renderAll();
-    });
-    list.addEventListener('click', (e) => {
-      const b = e.target.closest('button');
+    $('#whoButtons').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-who]');
       if (!b) return;
-      if (b.dataset.clear) findSeries(b.dataset.clear).start = '';
-      else if (b.dataset.move) {
-        const i = state.series.findIndex((s) => s.id === b.dataset.id);
-        const j = b.dataset.move === 'up' ? i - 1 : i + 1;
-        if (j < 0 || j >= state.series.length) return;
-        [state.series[i], state.series[j]] = [state.series[j], state.series[i]];
-      } else if (b.dataset.del) {
-        const s = findSeries(b.dataset.del);
-        if (!confirm(`Eliminare «${s.title}»?`)) return;
-        state.series = state.series.filter((x) => x.id !== b.dataset.del);
-      } else return;
-      scheduleSave();
-      renderAll();
+      me = b.dataset.who;
+      try { localStorage.setItem(ME_KEY, me); } catch (er) { /* ignora */ }
+      renderWho();
     });
 
-    $('#addSeries').addEventListener('click', () => {
-      state.series.push({ id: 's' + Date.now(), title: 'Nuova miniserie', airs21: true, start: '', lungo: '', estratti: '' });
-      scheduleSave();
-      renderAll();
-      const cards = document.querySelectorAll('.series-card');
-      const last = cards[cards.length - 1];
-      if (last) { last.scrollIntoView({ behavior: 'smooth' }); $('.series-title', last).select(); }
+    $('#prevMonth').addEventListener('click', () => shiftMonth(-1));
+    $('#nextMonth').addEventListener('click', () => shiftMonth(1));
+    $('#goToday').addEventListener('click', () => { selected = todayIso(); month = selected.slice(0, 7); renderCalendar(); renderDay(); });
+
+    $('#calGrid').addEventListener('click', (e) => {
+      const c = e.target.closest('.cell');
+      if (!c) return;
+      if (c.dataset.date === selected && window.matchMedia('(min-width: 900px)').matches) { openForm(null, selected); return; }
+      selected = c.dataset.date;
+      if (selected.slice(0, 7) !== month) month = selected.slice(0, 7);
+      renderCalendar();
+      renderDay();
+      if (!window.matchMedia('(min-width: 900px)').matches) $('.day-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
 
-    document.querySelectorAll('[data-rule]').forEach((el) => el.addEventListener('change', () => {
-      const v = parseInt(el.value, 10);
-      if (!el.checkValidity() || !Number.isInteger(v)) { el.value = state.rules[el.dataset.rule]; return; }
-      state.rules[el.dataset.rule] = v;
-      scheduleSave();
-      renderAll();
-    }));
+    $('#addOnDay').addEventListener('click', () => openForm(null, selected));
+    $('#addFromList').addEventListener('click', () => openForm(null, todayIso()));
+    $('#dayNotes').addEventListener('click', openNoteFrom);
+    $('#list').addEventListener('click', openNoteFrom);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('note')) openNoteFrom(e);
+    });
+
+    $('#typeFilter').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-type]');
+      if (!b) return;
+      const k = b.dataset.type;
+      if (filters.types.has(k) && filters.types.size === 1) filters.types = new Set(Object.keys(TYPES));
+      else if (filters.types.size === Object.keys(TYPES).length) filters.types = new Set([k]);
+      else if (filters.types.has(k)) filters.types.delete(k);
+      else filters.types.add(k);
+      renderFilters();
+      renderList();
+    });
+    $('#authorFilter').innerHTML += AUTHORS.map((a) => `<option value="${a}">Solo ${a}</option>`).join('');
+    $('#authorFilter').addEventListener('change', (e) => { filters.author = e.target.value; renderList(); });
+    $('#periodFilter').addEventListener('change', (e) => { filters.period = e.target.value; renderList(); });
+    $('#hideDone').addEventListener('change', (e) => { filters.hideDone = e.target.checked; renderList(); });
+    let t;
+    $('#search').addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { filters.q = e.target.value.trim(); renderList(); }, 150); });
+
+    $('#typeChoice').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ftype]');
+      if (b) { formType = b.dataset.ftype; renderChoices(); }
+    });
+    $('#authorChoice').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-fauthor]');
+      if (b) { formAuthor = b.dataset.fauthor; renderChoices(); }
+    });
+    $('#noteForm').addEventListener('submit', submitForm);
+    $('#closeForm').addEventListener('click', closeForm);
+    $('#cancelForm').addEventListener('click', closeForm);
+    $('#deleteNote').addEventListener('click', deleteCurrent);
+    $('#noteDialog').addEventListener('click', (e) => { if (e.target === $('#noteDialog')) closeForm(); });
+
+    // aggiorna da solo per vedere le note dell'altra
+    setInterval(() => { if (!document.hidden && !$('#noteDialog').open) load(true); }, REFRESH_MS);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#noteDialog').open) load(true); });
   }
 
-  (async function init() {
-    bind();
-    await load();
-    resetLongForm();
-    renderAll();
-  })();
+  renderLegend();
+  bind();
+  renderAll();
+  load();
 })();
