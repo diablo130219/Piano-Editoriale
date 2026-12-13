@@ -618,3 +618,36 @@ img.logo {
 .week-overview { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 @media (max-width: 1250px) { .week-overview { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .week-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); } .metric-me { grid-column: 1 / -1; } }
+
+/* ---- Foglietti della pagina di oggi: marrone scuro ---- */
+.hero-tiles .tile:not(.tile-add) {
+  background: linear-gradient(160deg, var(--tile-a) 0%, var(--tile-b) 100%);
+  border-color: var(--tile-line); color: #fbf3e6;
+  box-shadow: 0 2px 4px #3a2a1a30, 0 14px 28px #3a2a1a40;
+}
+.hero-tiles .tile:not(.tile-add)::before { opacity: .75; }
+.hero-tiles .tile .tile-body h4, .hero-tiles .tile .tile-time { color: #fff8ee; }
+.hero-tiles .tile .note-text { color: #f1dfc8; }
+.hero-tiles .tile .note-link { color: #ffd9ac; }
+.hero-tiles .tile .tag { background: #ffffff26; color: #fff4e4; }
+.hero-tiles .tile .sign.a-monica { color: #f6d2a8; }
+.hero-tiles .tile .sign.a-giulia { color: var(--tile-sign-g); }
+
+/* ---- Scritte più forti sui foglietti marroni ---- */
+.hero-tiles .tile .tile-body h4 {
+  font-size: 27px; font-weight: 700; line-height: 1.1; letter-spacing: -.2px; color: #ffffff;
+  text-shadow: 0 1px 0 #00000040, 0 2px 10px #00000033;
+}
+.hero-tiles .tile .tile-time { font-size: 26px; font-weight: 700; color: #ffffff; text-shadow: 0 1px 0 #00000040; }
+.hero-tiles .tile .tag { font-size: 12.5px; font-weight: 800; padding: 4px 10px; background: #00000030; color: #fff; letter-spacing: .2px; }
+.hero-tiles .tile .note-text { font-size: 14.5px; font-weight: 500; color: var(--tile-text); }
+.hero-tiles .tile .note-link { font-weight: 600; }
+.hero-tiles .tile .sign { font-size: 27px; font-weight: 700; text-shadow: 0 1px 0 #00000040; }
+@media (max-width: 700px) {
+  .hero-tiles .tile .tile-body h4 { font-size: 24px; }
+  .hero-tiles .tile .tile-time { font-size: 22px; }
+}
+
+/* Colore dei foglietti di oggi: marrone per Monica, rosa per Giulia */
+body.theme-monica { --tile-a: #9c6230; --tile-b: #7e4c22; --tile-line: #6e411c; --tile-text: #fbe9d3; --tile-sign-g: #ffbfd6; }
+body.theme-giulia { --tile-a: #b84a73; --tile-b: #8e3657; --tile-line: #7a2c4a; --tile-text: #ffe6ef; --tile-sign-g: #ffe1ec; }
