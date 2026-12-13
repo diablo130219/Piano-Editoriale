@@ -13,6 +13,11 @@ services:
         sync: false
       - key: NODE_VERSION
         value: "20"
+      # Notifiche con l'app ntfy: nome segreto del canale di ognuna
+      - key: NTFY_MONICA_TOPIC
+        sync: false
+      - key: NTFY_GIULIA_TOPIC
+        sync: false
       # Notifiche WhatsApp (CallMeBot): numero con +39 e chiave ricevuta dal bot
       - key: WA_MONICA_PHONE
         sync: false

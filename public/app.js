@@ -226,13 +226,15 @@
 
   /* Stato delle notifiche WhatsApp nella barra laterale */
   function renderWhatsApp() {
+    const via = (a) => (waConfig[a.toLowerCase()] || []);
     $('#waPeople').innerHTML = AUTHORS.map((a) => {
-      const on = Boolean(waConfig[a.toLowerCase()]);
-      return `<span class="wa-person ${on ? 'on' : ''}" title="${on ? 'Attive' : 'Da configurare su Render'}"><i></i>${a}</span>`;
+      const ch = via(a);
+      const label = ch.map((k) => (k === 'ntfy' ? 'ntfy' : 'WhatsApp')).join(' + ');
+      return `<span class="wa-person ${ch.length ? 'on' : ''}" title="${ch.length ? 'Attive su ' + label : 'Da configurare su Render'}"><i></i>${a}${ch.length ? ` <small>${label}</small>` : ''}</span>`;
     }).join('');
-    const mineOn = Boolean(waConfig[me.toLowerCase()]);
+    const mineOn = via(me).length > 0;
     $('#waTest').disabled = !mineOn;
-    $('#waTest').title = mineOn ? `Manda un messaggio di prova al WhatsApp di ${me}` : `Prima vanno aggiunti su Render WA_${me.toUpperCase()}_PHONE e WA_${me.toUpperCase()}_KEY`;
+    $('#waTest').title = mineOn ? `Manda una notifica di prova a ${me}` : `Prima va aggiunto su Render NTFY_${me.toUpperCase()}_TOPIC`;
   }
 
   function renderLegend() {
@@ -973,7 +975,7 @@
       btn.disabled = true;
       try {
         await api('POST', '/api/whatsapp/prova', { to: me });
-        toast(`Prova inviata: controlla WhatsApp, ${me}`);
+        toast(`Prova inviata: controlla il telefono, ${me}`);
       } catch (err) { toast('Prova non riuscita: ' + err.message); }
       setTimeout(renderWhatsApp, 1500);
     });

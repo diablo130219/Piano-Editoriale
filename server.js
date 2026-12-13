@@ -2,7 +2,7 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const { createClient } = require('@supabase/supabase-js');
-const wa = require('./whatsapp');
+const wa = require('./notifiche');
 
 const PORT = process.env.PORT || 3000;
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
@@ -186,7 +186,7 @@ async function tick() {
       if (out.length || JSON.stringify(sent) !== before) await writeState(state);
       return out;
     });
-    messages.forEach((m) => wa.send(m.to, m.text));
+    messages.forEach((m) => wa.send(m.to, m.text, m.opts));
     return { inviati: messages.length };
   } finally {
     ticking = false;
@@ -319,11 +319,12 @@ const lastTest = {};
 app.post('/api/whatsapp/prova', async (req, res) => {
   const to = req.body && req.body.to;
   if (!wa.AUTHORS.includes(to)) return res.status(400).json({ error: 'Destinataria non valida' });
-  if (!wa.configured()[to.toLowerCase()]) return res.status(400).json({ error: `WhatsApp di ${to} non configurato su Render (WA_${to.toUpperCase()}_PHONE e WA_${to.toUpperCase()}_KEY)` });
+  const up = to.toUpperCase();
+  if (!wa.configured()[to.toLowerCase()].length) return res.status(400).json({ error: `Notifiche di ${to} non configurate su Render (NTFY_${up}_TOPIC oppure WA_${up}_PHONE e WA_${up}_KEY)` });
   if (Date.now() - (lastTest[to] || 0) < 60000) return res.status(429).json({ error: 'Aspetta un minuto prima di un\'altra prova' });
   lastTest[to] = Date.now();
-  const r = await wa.send(to, `✅ Ciao ${to}! Le notifiche dell'agenda Tra le Righe arrivano qui su WhatsApp.`);
-  if (!r.ok) return res.status(502).json({ error: 'CallMeBot non ha accettato il messaggio: controlla numero e chiave' });
+  const r = await wa.send(to, `✅ Ciao ${to}!\nLe notifiche dell'agenda Tra le Righe arrivano qui.`, { tag: 'white_check_mark' });
+  if (!r.ok) return res.status(502).json({ error: 'Il messaggio non è partito: controlla il nome del canale ntfy (o numero e chiave WhatsApp)' });
   res.json({ ok: true });
 });
 
@@ -340,7 +341,7 @@ app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.ht
 if (require.main === module) {
   app.listen(PORT, () => {
     console.log(`Agenda attiva sulla porta ${PORT}`);
-    console.log('WhatsApp:', JSON.stringify(wa.configured()));
+    console.log('Notifiche:', JSON.stringify(wa.configured()));
     // controlla subito (il sito potrebbe essersi appena svegliato) e poi ogni minuto
     setTimeout(() => tick().catch((e) => console.warn('Promemoria:', e.message)), 3000);
     setInterval(() => tick().catch((e) => console.warn('Promemoria:', e.message)), 60000);

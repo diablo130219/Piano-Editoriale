@@ -854,3 +854,5 @@ body.theme-giulia { --tile-a: #b84a73; --tile-b: #8e3657; --tile-line: #7a2c4a; 
 .wa-test:hover:not(:disabled) { background: #ffffff12; }
 .wa-test:disabled { opacity: .45; cursor: default; }
 @media (max-width: 1049px) { .wa-box { flex-direction: row; align-items: center; flex-wrap: wrap; margin: 0 14px 10px; } }
+.wa-person small { font-size: 10px; opacity: .7; }
+.wa-people { flex-direction: column; gap: 4px; }
