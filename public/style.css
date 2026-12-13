@@ -9,10 +9,10 @@
   /* tipi di nota */
   --uscita: #2f8a5f; --uscita-soft: #e4f3ea;
   --video: #3f6fc4;  --video-soft: #e7eefb;
-  --idea: #b07a1f;   --idea-soft: #fbf0d9;
+  --idea: #7651af;   --idea-soft: #f0e9fb;
 
   /* chi scrive */
-  --monica: #7651af; --monica-soft: #f0e9fb;
+  --monica: #a8692e; --monica-soft: #f6ebdd;
   --giulia: #c2477f; --giulia-soft: #fbe8f1;
 
   /* settimane */
@@ -22,12 +22,12 @@
   --w3: #be6685; --w3s: #f8eaf0;
 }
 
-/* Tema di Monica: viola */
+/* Tema di Monica: bronzo */
 body.theme-monica {
-  --accent: #7651af; --accent-dark: #614294; --accent-soft: #f0e9fb; --accent-row: #f7f1ff;
-  --accent-light: #dfc7ff; --nav-active: #6b4c91; --side: #211c2c; --side-ink: #bba2dc;
-  --hero-a: #655080; --hero-b: #342744; --hero-c: #2b2538;
-  --logo-a: #a17bd9; --logo-b: #674394;
+  --accent: #a8692e; --accent-dark: #8a5322; --accent-soft: #f6ebdd; --accent-row: #fdf6ee;
+  --accent-light: #f3cfa6; --nav-active: #9a6330; --side: #241c15; --side-ink: #d9b48c;
+  --hero-a: #8a6038; --hero-b: #3e2d1f; --hero-c: #2c221a;
+  --logo-a: #d39a5c; --logo-b: #8a5322;
 }
 /* Tema di Giulia: rosa */
 body.theme-giulia {
