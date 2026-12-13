@@ -18,6 +18,8 @@
   const CACHE_KEY = 'agenda-note-copia';
   const VIEW_KEY = 'agenda-vista';
   const REFRESH_MS = 30000;
+  const SLOTS = ['13:00', '18:30', '21:00']; // orari di pubblicazione soliti
+  const BUSY_TYPES = ['uscita', 'video'];    // le idee non occupano un orario
 
   let notes = [];
   let me = localStorage.getItem(ME_KEY);
@@ -25,6 +27,7 @@
   let editing = null; // nota in modifica (null = nuova)
   let formType = 'uscita';
   let formAuthor = me;
+  let conflictOk = ''; // data+ora già confermata con "Salva comunque"
   const filters = { types: new Set(Object.keys(TYPES)), author: '', period: 'all', q: '', hideDone: false };
   const view = { showPast: false, daysAhead: 60 };
   try { Object.assign(view, JSON.parse(localStorage.getItem(VIEW_KEY)) || {}); } catch (e) { /* ignora */ }
@@ -287,12 +290,44 @@
   }
 
   /* ---------- Modulo nota ---------- */
+  /* Note che occupano già lo stesso giorno e orario (esclusa quella che si sta modificando) */
+  function busyAt(date, time) {
+    if (!date || !time) return [];
+    return notes.filter((n) => n.date === date && n.time === time && BUSY_TYPES.includes(n.type) && (!editing || n.id !== editing.id));
+  }
+
+  function freeSlots(date) { return SLOTS.filter((t) => !busyAt(date, t).length); }
+
+  function renderTimeHelp() {
+    const f = $('#noteForm');
+    const date = f.date.value, time = f.time.value;
+    const relevant = BUSY_TYPES.includes(formType);
+    $('#slotButtons').innerHTML = SLOTS.map((t) => {
+      const busy = busyAt(date, t);
+      const who = busy.length ? busy.map((n) => n.author).filter((a, i, arr) => arr.indexOf(a) === i).join(' e ') : '';
+      return `<button type="button" class="slot-btn ${t === time ? 'on' : ''} ${busy.length && relevant ? 'busy' : ''}" data-slot="${t}" title="${busy.length ? 'Già occupato da ' + esc(who) : 'Libero'}">
+        <b>${t}</b><small>${busy.length ? 'occupato · ' + esc(who) : 'libero'}</small></button>`;
+    }).join('');
+
+    const box = $('#timeWarning');
+    const busy = relevant ? busyAt(date, time) : [];
+    if (!busy.length) { box.hidden = true; box.innerHTML = ''; return; }
+    const free = freeSlots(date).filter((t) => t !== time);
+    box.innerHTML = `<strong>⚠️ Alle ${esc(time)} del ${esc(longDate(date))} c'è già:</strong>
+      <ul>${busy.map((n) => `<li>${typeTag(n)} <b>${esc(n.title || n.text.slice(0, 60))}</b> — ${esc(n.author)}</li>`).join('')}</ul>
+      ${free.length
+        ? `<div class="warn-actions"><span>Spostala a un orario libero:</span>${free.map((t) => `<button type="button" class="ctrl small-btn" data-slot="${t}">${t}</button>`).join('')}</div>`
+        : '<p class="small">Gli orari soliti di questo giorno sono tutti occupati.</p>'}`;
+    box.hidden = false;
+  }
+
   function renderChoices() {
     $('#typeChoice').innerHTML = Object.entries(TYPES).map(([k, t]) =>
       `<button type="button" class="seg type-${k} ${k === formType ? 'on' : ''}" data-ftype="${k}" aria-pressed="${k === formType}">${t.icon} ${esc(t.label)}</button>`).join('');
     $('#authorChoice').innerHTML = AUTHORS.map((a) =>
       `<button type="button" class="seg a-${a.toLowerCase()} ${a === formAuthor ? 'on' : ''}" data-fauthor="${a}" aria-pressed="${a === formAuthor}">${a}</button>`).join('');
     $('#doneWrap').hidden = formType !== 'idea';
+    renderTimeHelp();
   }
 
   function openForm(note, date) {
@@ -303,6 +338,8 @@
     formAuthor = note ? note.author : me;
     f.date.value = note ? note.date : (date || todayIso());
     f.time.value = note ? note.time || '' : '';
+    conflictOk = '';
+    $('#saveNote').textContent = 'Salva';
     f.title.value = note ? note.title || '' : '';
     f.text.value = note ? note.text || '' : '';
     f.link.value = note ? note.link || '' : '';
@@ -333,6 +370,14 @@
     };
     if (!body.date) return formError('Scegli una data.');
     if (!body.title && !body.text) return formError('Scrivi almeno un titolo o una nota.');
+    const key = body.date + ' ' + body.time;
+    if (BUSY_TYPES.includes(body.type) && busyAt(body.date, body.time).length && conflictOk !== key) {
+      renderTimeHelp();
+      conflictOk = key;
+      $('#saveNote').textContent = 'Salva comunque';
+      $('#timeWarning').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return formError(`Quell'orario è già occupato. Scegli un orario libero oppure premi di nuovo per salvare comunque.`);
+    }
     const btn = $('#saveNote');
     btn.disabled = true;
     setStatus('Salvataggio…', 'pending');
@@ -424,6 +469,20 @@
     let t;
     $('#search').addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { filters.q = e.target.value.trim(); renderList(); }, 150); });
 
+    const onTimeChange = () => {
+      conflictOk = '';
+      $('#saveNote').textContent = 'Salva';
+      $('#formError').hidden = true;
+      renderTimeHelp();
+    };
+    $('#noteForm').time.addEventListener('input', onTimeChange);
+    $('#noteForm').date.addEventListener('input', onTimeChange);
+    $('#noteDialog').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-slot]');
+      if (!b) return;
+      $('#noteForm').time.value = b.dataset.slot;
+      onTimeChange();
+    });
     $('#typeChoice').addEventListener('click', (e) => {
       const b = e.target.closest('[data-ftype]');
       if (b) { formType = b.dataset.ftype; renderChoices(); }

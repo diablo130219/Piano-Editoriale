@@ -111,6 +111,11 @@
         <label class="field"><span>Data</span><input type="date" name="date" required></label>
         <label class="field"><span>Ora <span class="muted">(facoltativa)</span></span><input type="time" name="time"></label>
       </div>
+      <div class="slots">
+        <span class="slots-label">Orari soliti</span>
+        <div id="slotButtons" class="slot-buttons"></div>
+      </div>
+      <div id="timeWarning" class="time-warning" role="alert" hidden></div>
 
       <label class="field"><span>Titolo</span><input type="text" name="title" maxlength="200" placeholder="Es. Episodio 3 – Le sette lettere"></label>
       <label class="field"><span>Note</span><textarea name="text" rows="5" maxlength="5000" placeholder="Com'è andata, cosa cambiare, idee…"></textarea></label>
