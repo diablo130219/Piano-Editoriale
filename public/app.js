@@ -22,6 +22,7 @@
   const BUSY_TYPES = ['uscita', 'video'];    // le idee non occupano un orario
 
   let notes = [];
+  let month = todayIso().slice(0, 7); // mese mostrato nell'agenda mensile
   let me = localStorage.getItem(ME_KEY);
   if (!AUTHORS.includes(me)) me = AUTHORS[0];
   let editing = null; // nota in modifica (null = nuova)
@@ -178,6 +179,56 @@
       </div>`;
   }
 
+  /* ---------- Agenda mensile ---------- */
+  function renderMonth(map) {
+    const [y, m] = month.split('-').map(Number);
+    $('#monthTitle').textContent = `${MONTHS[m - 1]} ${y}`;
+    const first = new Date(y, m - 1, 1);
+    const start = new Date(y, m - 1, 1 - ((first.getDay() + 6) % 7));
+    const today = todayIso();
+    let html = '';
+    const counts = { uscita: 0, video: 0, idea: 0 };
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(start);
+      d.setDate(start.getDate() + i);
+      const out = d.getMonth() !== m - 1;
+      if (i === 35 && out) break;
+      const key = iso(d);
+      const list = map[key] || [];
+      if (!out) list.forEach((n) => { counts[n.type] = (counts[n.type] || 0) + 1; });
+      const types = Object.keys(TYPES).filter((t) => list.some((n) => n.type === t));
+      const who = AUTHORS.filter((a) => list.some((n) => n.author === a));
+      const title = list.length ? list.map((n) => `${n.time ? n.time + ' ' : ''}${TYPES[n.type].short}: ${n.title || n.text} (${n.author})`).join('\n') : 'Nessuna nota';
+      html += `<button type="button" class="mday${out ? ' out' : ''}${key === today ? ' today' : ''}${list.length ? ' has' : ''}${key < today ? ' past' : ''}" data-goto="${key}" title="${esc(title)}">
+        <span class="mnum">${d.getDate()}</span>
+        <span class="mdots">${types.map((t) => `<i class="dot type-${t}"></i>`).join('')}</span>
+        ${who.length ? `<span class="mwho">${who.map((a) => `<b class="a-${a.toLowerCase()}">${a[0]}</b>`).join('')}</span>` : ''}
+      </button>`;
+    }
+    $('#monthGrid').innerHTML = html;
+    $('#monthFoot').innerHTML = Object.entries(TYPES).map(([k, t]) =>
+      `<span class="mcount"><i class="dot type-${k}"></i><b>${counts[k] || 0}</b> ${esc(k === 'uscita' ? 'uscite' : k === 'video' ? 'video' : 'idee')}</span>`).join('');
+  }
+
+  /* Porta la lista dei giorni al giorno scelto nel mese */
+  function goToDay(day) {
+    const today = todayIso();
+    let changed = false;
+    if (day < mondayOf(today) && !view.showPast) { view.showPast = true; $('#showPast').checked = true; changed = true; }
+    const ahead = Math.round((toDate(day) - toDate(today)) / 86400000);
+    if (ahead > view.daysAhead) {
+      const opt = [30, 60, 90, 180].find((v) => v >= ahead) || 180;
+      if (ahead <= 180) { view.daysAhead = opt; $('#daysAhead').value = String(opt); changed = true; }
+    }
+    if (changed) { saveView(); renderCalendar(byDate()); }
+    const row = document.getElementById('d-' + day);
+    if (!row) { openForm(null, day); return; }
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    row.classList.remove('flash');
+    void row.offsetWidth;
+    row.classList.add('flash');
+  }
+
   /* ---------- Riepilogo ---------- */
   function renderOverview() {
     const today = todayIso();
@@ -283,6 +334,7 @@
     const map = byDate();
     applyTheme();
     renderHero(map);
+    renderMonth(map);
     renderOverview();
     renderCalendar(map);
     renderFilters();
@@ -445,6 +497,12 @@
       if (row) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
 
+    $('#prevMonth').addEventListener('click', () => { const [y, m] = month.split('-').map(Number); month = iso(new Date(y, m - 2, 1)).slice(0, 7); renderMonth(byDate()); });
+    $('#nextMonth').addEventListener('click', () => { const [y, m] = month.split('-').map(Number); month = iso(new Date(y, m, 1)).slice(0, 7); renderMonth(byDate()); });
+    $('#monthGrid').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-goto]');
+      if (b) goToDay(b.dataset.goto);
+    });
     $('main').addEventListener('click', onContentClick);
     $('#addFromList').addEventListener('click', () => openForm(null, todayIso()));
     document.addEventListener('keydown', (e) => {

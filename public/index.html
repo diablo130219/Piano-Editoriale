@@ -36,16 +36,30 @@
   <main>
     <!-- AGENDA -->
     <section id="tab-agenda" class="panel">
-      <div class="page-heading">
-        <div>
-          <span class="eyebrow">IL VOSTRO SPAZIO CREATIVO</span>
-          <h2 id="greeting">Ciao Monica</h2>
-          <p>Annotate uscite, video registrati e idee, giorno per giorno.</p>
+      <div class="top-area">
+        <div class="top-main">
+          <div class="page-heading">
+            <div>
+              <span class="eyebrow">IL VOSTRO SPAZIO CREATIVO</span>
+              <h2 id="greeting">Ciao Monica</h2>
+              <p>Annotate uscite, video registrati e idee, giorno per giorno.</p>
+            </div>
+            <span class="workspace-label"><span></span> YouTube · Tra le Righe</span>
+          </div>
+          <div id="todayHero" class="hero"></div>
         </div>
-        <span class="workspace-label"><span></span> YouTube · Tra le Righe</span>
-      </div>
 
-      <div id="todayHero" class="hero"></div>
+        <aside class="month-card" aria-label="Calendario del mese">
+          <div class="month-head">
+            <button type="button" class="month-nav" id="prevMonth" aria-label="Mese precedente">‹</button>
+            <div class="month-title"><span class="eyebrow">AGENDA MENSILE</span><h3 id="monthTitle"></h3></div>
+            <button type="button" class="month-nav" id="nextMonth" aria-label="Mese successivo">›</button>
+          </div>
+          <div class="month-grid month-weekdays"><span>L</span><span>M</span><span>M</span><span>G</span><span>V</span><span>S</span><span>D</span></div>
+          <div class="month-grid" id="monthGrid"></div>
+          <div class="month-foot" id="monthFoot"></div>
+        </aside>
+      </div>
       <div id="weekOverview" class="week-overview" aria-label="Riepilogo"></div>
 
       <div class="calendar-heading"><h2>I prossimi giorni</h2><p>Scorri verso il basso per vedere i giorni successivi. Tocca una nota per modificarla.</p></div>
