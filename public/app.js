@@ -385,10 +385,12 @@
   }
 
   /* Le 13:00 (o l'ora data) di quel giorno sono già prese da un altro video? */
-  function slotBusy(date, time, exceptSeries) {
-    return Boolean(time) && notes.some((n) => n.date === date && n.time === time && n.series !== exceptSeries &&
-      n.type !== 'idea' && !(n.type === 'creare' && n.done));
+  function slotOccupant(date, time, exceptSeries) {
+    if (!time) return null;
+    return notes.find((n) => n.date === date && n.time === time && n.series !== exceptSeries &&
+      n.type !== 'idea' && !(n.type === 'creare' && n.done)) || null;
   }
+  function slotBusy(date, time, exceptSeries) { return Boolean(slotOccupant(date, time, exceptSeries)); }
 
   /* Le date proposte dopo il finale */
   function afterFinalePlan(s) {
@@ -495,15 +497,17 @@
       return [longItem];
     }
     // il video lungo diretto: se a quell'ora il giorno è occupato, slitta al primo giorno libero
-    while (slotBusy(longItem.date, longItem.time, s.id)) longItem.date = addDays(longItem.date, 1);
+    longItem.skipped = [];
+    for (let o; (o = slotOccupant(longItem.date, longItem.time, s.id)); longItem.date = addDays(longItem.date, 1)) longItem.skipped.push({ date: longItem.date, note: o });
     longItem.type = longItem.date <= today ? 'uscita' : 'creare';
     let day = firstEpisodeDate(s);
     if (day <= longItem.date) day = addDays(longItem.date, 1);
     const items = [longItem];
     for (let e = 1; e <= s.episodes; e++) {
       // ogni episodio salta i giorni in cui a quell'ora c'è già un altro video (per esempio il lunedì di Monica)
-      while (slotBusy(day, s.partsTime || '', s.id)) day = addDays(day, 1);
-      items.push({ episode: e, date: day, time: s.partsTime || '', title: `${s.name} – Ep. ${e}`, type: 'creare', assignee: s.assignee || '' });
+      const skipped = [];
+      for (let o; (o = slotOccupant(day, s.partsTime || '', s.id)); day = addDays(day, 1)) skipped.push({ date: day, note: o });
+      items.push({ episode: e, date: day, time: s.partsTime || '', title: `${s.name} – Ep. ${e}`, type: 'creare', assignee: s.assignee || '', skipped });
       day = addDays(day, s.every || 1);
     }
     const sn = seriesNotes(s);
@@ -531,22 +535,18 @@
     const bulk = missing.length ? await api('POST', '/api/notes/bulk', { notes: missing }) : {};
     let moved = 0;
     if (old) {
-      const longDelta = Math.round((toDate(s.longDate) - toDate(old.longDate)) / 86400000);
-      // gli episodi si spostano di quanto cambia il giorno del primo episodio (che tiene conto della coda)
-      const partsDelta = isDerived(s) ? 0 : Math.round((toDate(firstEpisodeDate(s)) - toDate(firstEpisodeDate(old))) / 86400000);
-      const rhythmChanged = (s.every || 1) !== (old.every || 1);
       for (const it of items) {
         const n = it.note;
         if (!n) continue;
         // il video lungo segue sempre la sua data; gli episodi già usciti restano dove sono
         if (!it.plan && n.type === 'uscita') continue;
         const patch = {};
-        const newDate = it.plan ? s.longDate : rhythmChanged ? it.date : addDays(n.date, partsDelta);
+        // con "Modifica" valgono le impostazioni del modulo: le date si ricalcolano da capo
+        const newDate = it.date;
         if (n.date !== newDate) patch.date = newDate;
-        const oldTime = it.plan ? old.longTime : old.partsTime;
-        if ((oldTime || '') !== it.time && (n.time || '') !== it.time) patch.time = it.time;
+        if ((n.time || '') !== it.time) patch.time = it.time;
         if (it.plan && patch.date && n.type !== it.type) patch.type = it.type;
-        if ((old.assignee || '') !== (s.assignee || '') && (n.assignee || '') !== it.assignee) patch.assignee = it.assignee;
+        if ((n.assignee || '') !== it.assignee) patch.assignee = it.assignee;
         if (Object.keys(patch).length) {
           // soloQuesta: qui sposto io ogni nota, il server non deve far slittare le altre
           await api('PUT', '/api/notes/' + encodeURIComponent(n.id), Object.assign({ editor: me, soloQuesta: true }, patch));
@@ -595,16 +595,16 @@
     const L = items[0], first = items[1], last = items[items.length - 1];
     const plainFirst = addDays(v.longDate, v.after);
     const notes13 = [];
-    if (L.date !== v.longDate) notes13.push(`il ${shortDate(v.longDate)} alle ${v.longTime} è già occupato`);
-    if (q && plainFirst <= q.end) notes13.push(`aspetta la fine di «${q.name}» (${shortDate(q.end)})`);
-    const skipped = items.slice(1).some((it, k, arr) => k > 0 && Math.round((toDate(it.date) - toDate(arr[k - 1].date)) / 86400000) > (v.every || 1));
-    if (skipped) notes13.push('salta i giorni con le 13:00 già occupate');
+    if (q && plainFirst <= q.end) notes13.push(`la miniserie aspetta la fine di «${q.name}» (${shortDate(q.end)})`);
+    items.forEach((it) => (it.skipped || []).forEach((sk) => {
+      notes13.push(`${shortDate(sk.date)} alle ${it.time} c'è già «${sk.note.title || sk.note.text.slice(0, 40)}» (${sk.note.author}): ${it.plan ? 'il video lungo' : 'l\'Ep. ' + it.episode} passa al giorno dopo`);
+    }));
     $('#longPreview').innerHTML = `<span class="lp-step lp-long">▶ <b>${esc(shortDate(L.date))}</b>${v.longTime ? ' ' + v.longTime : ''} · video lungo${v.assignee ? ` di ${esc(v.assignee)}` : ''}</span>
       <span class="lp-arrow">→</span>
       <span class="lp-step lp-parts">❖ <b>${esc(shortDate(first ? first.date : plainFirst))}</b>${v.partsTime ? ' ' + v.partsTime : ''} · parte la miniserie</span>
       <span class="lp-arrow">→</span>
       <span class="lp-step">finale Ep. ${v.episodes} · <b>${esc(shortDate(last.date))}</b></span>
-      ${notes13.length ? `<span class="lp-wait-line">↻ ${esc(notes13.join(' · '))}</span>` : ''}`;
+      ${notes13.length ? `<ul class="lp-wait-list">${notes13.map((t) => `<li>↻ ${esc(t)}</li>`).join('')}</ul>` : ''}`;
   }
 
   function resetLongForm() {
