@@ -138,6 +138,24 @@ const { app } = require('../server');
     r = await call('PUT', '/api/notes/' + e1.id, { date: '2027-01-08', soloQuesta: true });
     assert.strictEqual(r.json.shifted, 0);
 
+    // due video lunghi: la miniserie del secondo parte solo dopo l'ultimo episodio del primo
+    r = await call('POST', '/api/series', { kind: 'lungo', name: 'Primo', episodes: 3, longDate: '2027-02-01', editor: 'Monica', assignee: 'Monica' });
+    const p1 = r.json.item.id;
+    r = await call('POST', '/api/series', { kind: 'lungo', name: 'Secondo', episodes: 3, longDate: '2027-02-03', editor: 'Giulia', assignee: 'Giulia' });
+    const p2 = r.json.item.id;
+    const mk = (sid, name, d0) => [0, 1, 2].map((k) => ({ date: `2027-02-0${d0 + k}`, time: '13:00', type: 'creare', author: 'Monica', title: `${name} Ep. ${k + 1}`, series: sid, episode: k + 1 }));
+    await call('POST', '/api/notes/bulk', { notes: mk(p1, 'Primo', 4) });     // 4, 5, 6 febbraio
+    r = await call('POST', '/api/notes/bulk', { notes: mk(p2, 'Secondo', 6) }); // 6, 7, 8 → deve partire il 7
+    assert.deepStrictEqual(r.json.queued, ['Secondo']);
+    assert.deepStrictEqual(r.json.notes.map((n) => n.date), ['2027-02-07', '2027-02-08', '2027-02-09']);
+    // il primo slitta di un giorno: il secondo va avanti con lui
+    r = await call('GET', '/api/data');
+    const p1e3 = r.json.notes.find((n) => n.title === 'Primo Ep. 3');
+    r = await call('PUT', '/api/notes/' + p1e3.id, { date: '2027-02-08' });
+    assert.deepStrictEqual(r.json.queued, ['Secondo']);
+    r = await call('GET', '/api/data');
+    assert.strictEqual(r.json.notes.find((n) => n.title === 'Secondo Ep. 1').date, '2027-02-09');
+
     // azzera: serve la parola di conferma
     r = await call('POST', '/api/azzera', { conferma: 'no' });
     assert.strictEqual(r.status, 400);

@@ -51,6 +51,7 @@
   let planSeriesId = '';
   let longAssignee = 'Giulia'; // chi cura la miniserie di un video lungo
   let longEditId = '';         // video lungo in modifica
+  let longOrigin = 'miniserie'; // 'miniserie' = nato da una miniserie delle 21, 'diretto' = diventa miniserie
   const view = { showPast: false, daysAhead: 60 };
   try { Object.assign(view, JSON.parse(localStorage.getItem(VIEW_KEY)) || {}); } catch (e) { /* ignora */ }
 
@@ -135,13 +136,17 @@
     setStatus('Salvataggio…', 'pending');
     try {
       const r = await api('PUT', '/api/notes/' + encodeURIComponent(id), Object.assign({ editor: me }, patch));
-      const extra = r.shifted ? ` · slittati anche ${r.shifted === 1 ? '1 episodio' : r.shifted + ' episodi'} dopo` : '';
+      const extra = (r.shifted ? ` · slittati anche ${r.shifted === 1 ? '1 episodio' : r.shifted + ' episodi'} dopo` : '') + queuedMsg(r.queued);
       if (message || extra) toast((message || 'Salvato') + extra, extra ? 5000 : 2600);
       await load(true);
     } catch (err) {
       setStatus('Non salvato', 'err', 'Modifica non salvata: ' + err.message);
       await load(true);
     }
+  }
+
+  function queuedMsg(q) {
+    return q && q.length ? ` · ${q.length === 1 ? 'la miniserie' : 'le miniserie'} ${q.map((x) => '«' + x + '»').join(', ')} ${q.length === 1 ? 'parte' : 'partono'} dopo la fine della precedente` : '';
   }
 
   /* ---------- Pezzi comuni ---------- */
@@ -386,7 +391,7 @@
       items.push({ plan: `estratto-${i}`, date: addDays(lungo, AFTER.extractsAfter + i - 1), time: AFTER.time, title: `${s.name} – estratto ${i}/${AFTER.extracts}`, text: '' });
     }
     const existing = seriesNotes(s);
-    items.forEach((it) => { it.exists = existing.some((n) => n.plan === it.plan); });
+    items.forEach((it) => { const n = existing.find((m) => m.plan === it.plan); it.exists = Boolean(n); if (n) { it.date = n.date; it.time = n.time || ''; } });
     return { finale, items };
   }
 
@@ -448,10 +453,40 @@
 
   /* ---------- Video lunghi ---------- */
   /* Il video lungo e gli episodi della sua miniserie, con le date calcolate */
+  /* La miniserie da video lungo che viene prima di questa: finché non finisce, questa aspetta */
+  function queueBefore(s) {
+    const prev = series.filter((x) => x.kind === 'lungo' && !x.archived && x.id !== s.id &&
+      ((x.longDate || '') < s.longDate || (x.longDate === s.longDate && (x.createdAt || '') < (s.createdAt || '~'))));
+    let best = null;
+    for (const x of prev) {
+      const end = notes.filter((n) => n.series === x.id && n.episode).reduce((m, n) => (n.date > m ? n.date : m), '');
+      if (end && (!best || end > best.end)) best = { end, name: x.name };
+    }
+    return best;
+  }
+
+  /* Giorno del primo episodio: X giorni dopo il video lungo, ma mai prima della fine della miniserie precedente */
+  function firstEpisodeDate(s) {
+    let first = addDays(s.longDate, s.after == null ? 3 : s.after);
+    const q = queueBefore(s);
+    if (q && first <= q.end) first = addDays(q.end, 1);
+    return first;
+  }
+
+  function isDerived(s) { return s.kind === 'lungo' && s.origin !== 'diretto'; }
+
   function longItems(s) {
     const today = todayIso();
-    const first = addDays(s.longDate, s.after == null ? 3 : s.after);
-    const items = [{ plan: 'lungo', date: s.longDate, time: s.longTime || '', title: `Video lungo – ${s.name}`, type: s.longDate <= today ? 'uscita' : 'creare', assignee: s.assignee || '' }];
+    const longItem = { plan: 'lungo', date: s.longDate, time: s.longTime || '', title: `Video lungo – ${s.name}`, type: s.longDate <= today ? 'uscita' : 'creare', assignee: s.assignee || '' };
+    if (isDerived(s)) {
+      // nato da una miniserie: la nota del video lungo sta nella miniserie di origine, niente episodi dopo
+      const home = s.source || s.id;
+      longItem.series = home;
+      longItem.note = notes.find((n) => n.series === home && n.plan === 'lungo') || null;
+      return [longItem];
+    }
+    const first = firstEpisodeDate(s);
+    const items = [longItem];
     for (let e = 1; e <= s.episodes; e++) {
       items.push({ episode: e, date: addDays(first, (e - 1) * (s.every || 1)), time: s.partsTime || '', title: `${s.name} – Ep. ${e}`, type: 'creare', assignee: s.assignee || '' });
     }
@@ -460,20 +495,29 @@
     return items;
   }
 
+  /* Il giorno proposto per un video lungo nato da una miniserie: 4 giorni dopo il finale */
+  function derivedDate(sourceId) {
+    const src = series.find((x) => x.id === sourceId);
+    if (!src) return '';
+    const fin = sortNotes(seriesNotes(src).filter((n) => n.episode === src.episodes)).pop();
+    return fin ? addDays(fin.date, AFTER.lungoDays) : '';
+  }
+
   /* Crea in agenda quello che manca. Con "old" (la scheda prima della modifica) sposta le note non ancora uscite
      delle stesse differenze: così restano anche gli slittamenti fatti a mano in agenda. */
   async function syncLong(s, old) {
     const items = longItems(s);
     const missing = items.filter((it) => !it.note).map((it) => ({
       date: it.date, time: it.time, type: it.type, author: me, editor: me, title: it.title,
-      series: s.id, episode: it.episode || null, plan: it.plan || '', assignee: it.assignee,
-      text: it.plan ? `Da qui nasce la miniserie in ${s.episodes} episodi` : ''
+      series: it.series || s.id, episode: it.episode || null, plan: it.plan || '', assignee: it.assignee,
+      text: it.plan ? (isDerived(s) ? 'Gli episodi della miniserie uniti in un unico video' : `Da qui nasce la miniserie in ${s.episodes} episodi`) : ''
     }));
-    if (missing.length) await api('POST', '/api/notes/bulk', { notes: missing });
+    const bulk = missing.length ? await api('POST', '/api/notes/bulk', { notes: missing }) : {};
     let moved = 0;
     if (old) {
       const longDelta = Math.round((toDate(s.longDate) - toDate(old.longDate)) / 86400000);
-      const partsDelta = longDelta + ((s.after == null ? 3 : s.after) - (old.after == null ? 3 : old.after));
+      // gli episodi si spostano di quanto cambia il giorno del primo episodio (che tiene conto della coda)
+      const partsDelta = isDerived(s) ? 0 : Math.round((toDate(firstEpisodeDate(s)) - toDate(firstEpisodeDate(old))) / 86400000);
       const rhythmChanged = (s.every || 1) !== (old.every || 1);
       for (const it of items) {
         const n = it.note;
@@ -494,28 +538,49 @@
         }
       }
     }
-    return { created: missing.length, moved };
+    return { created: missing.length, moved, queued: bulk.queued || [] };
   }
 
   function longFormValues() {
     const f = $('#longForm');
     return {
-      kind: 'lungo', name: f.name.value.trim(), longDate: f.longDate.value, longTime: f.longTime.value,
+      kind: 'lungo', origin: longOrigin, source: longOrigin === 'miniserie' ? f.source.value : '',
+      name: f.name.value.trim(), longDate: f.longDate.value, longTime: f.longTime.value,
       episodes: Number(f.episodes.value) || 6, after: f.after.value === '' ? 3 : Number(f.after.value),
       every: Number(f.every.value) || 1, partsTime: f.partsTime.value, assignee: longAssignee, editor: me, author: me
     };
   }
 
   function renderLongForm() {
+    $('#longOrigin').innerHTML = [['miniserie', '❖ Dalla miniserie delle 21', 'episodi uniti, niente episodi dopo'], ['diretto', '▶ Diretto → diventa miniserie', 'episodi alle 13:00']].map(([k, l, d]) =>
+      `<button type="button" class="seg ${k === longOrigin ? 'on on-all' : ''}" data-long-origin="${k}"><b>${l}</b><small>${d}</small></button>`).join('');
+    $('#longForm').classList.toggle('derived', longOrigin === 'miniserie');
+    const srcSel = $('#longSource');
+    const cur = srcSel.value;
+    const inedite = series.filter((x) => x.kind !== 'lungo' && (!x.archived || x.id === cur));
+    srcSel.innerHTML = '<option value="">— scegli la miniserie —</option>' + inedite.map((x) => `<option value="${esc(x.id)}">${esc(x.name)} (${x.episodes} ep.)</option>`).join('');
+    srcSel.value = cur;
+    $('#toAgendaLabel').textContent = longOrigin === 'miniserie' ? 'Metti subito in agenda il video lungo' : 'Metti subito in agenda il video lungo e tutti gli episodi';
     $('#longAssignee').innerHTML = [''].concat(AUTHORS).map((p) =>
       `<button type="button" class="seg ${p ? 'a-' + p.toLowerCase() : 'on-all'} ${p === longAssignee ? 'on' : ''}" data-long-who="${p}">${p || 'Nessuna'}</button>`).join('');
     const v = longFormValues();
     if (!v.longDate) { $('#longPreview').innerHTML = ''; return; }
-    const first = addDays(v.longDate, v.after);
+    if (longOrigin === 'miniserie') {
+      const src = series.find((x) => x.id === v.source);
+      $('#longPreview').innerHTML = `<span class="lp-step lp-long">▶ <b>${esc(shortDate(v.longDate))}</b>${v.longTime ? ' ' + v.longTime : ''} · video lungo${v.assignee ? ` di ${esc(v.assignee)}` : ''}</span>
+        <span class="lp-step">${src ? `❖ episodi uniti di «${esc(src.name)}»` : '❖ scegli la miniserie da cui nasce'}</span>
+        <span class="lp-step">niente episodi dopo</span>`;
+      return;
+    }
+    let first = addDays(v.longDate, v.after);
+    const editingS = longEditId ? series.find((x) => x.id === longEditId) : null;
+    const q = queueBefore(Object.assign({ id: longEditId || '_nuovo', createdAt: editingS ? editingS.createdAt : '~' }, v));
+    const waits = q && first <= q.end;
+    if (waits) first = addDays(q.end, 1);
     const last = addDays(first, (v.episodes - 1) * v.every);
     $('#longPreview').innerHTML = `<span class="lp-step lp-long">▶ <b>${esc(shortDate(v.longDate))}</b>${v.longTime ? ' ' + v.longTime : ''} · video lungo${v.assignee ? ` di ${esc(v.assignee)}` : ''}</span>
       <span class="lp-arrow">→</span>
-      <span class="lp-step lp-parts">❖ <b>${esc(shortDate(first))}</b>${v.partsTime ? ' ' + v.partsTime : ''} · parte la miniserie</span>
+      <span class="lp-step lp-parts">❖ <b>${esc(shortDate(first))}</b>${v.partsTime ? ' ' + v.partsTime : ''} · parte la miniserie${waits ? ` <i class="lp-wait">dopo la fine di «${esc(q.name)}» (${esc(shortDate(q.end))})</i>` : ''}</span>
       <span class="lp-arrow">→</span>
       <span class="lp-step">finale Ep. ${v.episodes} · <b>${esc(shortDate(last))}</b></span>`;
   }
@@ -525,6 +590,7 @@
     f.reset();
     longEditId = '';
     longAssignee = 'Giulia';
+    longOrigin = 'miniserie';
     f.longDate.value = todayIso();
     $('#longFormTitle').textContent = 'Nuovo video lungo';
     $('#longSubmit').textContent = '+ Aggiungi video lungo';
@@ -541,6 +607,9 @@
     f.name.value = s.name; f.longDate.value = s.longDate; f.longTime.value = s.longTime || '';
     f.episodes.value = s.episodes; f.after.value = s.after == null ? 3 : s.after; f.every.value = s.every || 1;
     f.partsTime.value = s.partsTime || ''; longAssignee = s.assignee || '';
+    longOrigin = s.origin === 'diretto' ? 'diretto' : 'miniserie';
+    renderLongForm();
+    f.source.value = s.source || '';
     f.toAgenda.checked = true;
     $('#longFormTitle').textContent = `Modifica «${s.name}»`;
     $('#longSubmit').textContent = 'Salva e aggiorna l\'agenda';
@@ -555,6 +624,7 @@
     const err = $('#longError');
     if (!v.name) { err.textContent = 'Scrivi il titolo del video lungo.'; err.hidden = false; return; }
     if (!v.longDate) { err.textContent = 'Scegli il giorno di uscita.'; err.hidden = false; return; }
+    if (v.origin === 'miniserie' && !v.source) { err.textContent = 'Scegli la miniserie delle 21 da cui nasce il video lungo.'; err.hidden = false; return; }
     const toAgenda = $('#longForm').toAgenda.checked;
     const btn = $('#longSubmit');
     btn.disabled = true;
@@ -570,6 +640,7 @@
         const r = await syncLong(s, old);
         if (r.created) msg += ` · ${r.created} note in agenda`;
         if (r.moved) msg += ` · ${r.moved} spostate`;
+        msg += queuedMsg(r.queued);
         await load(true);
       }
       toast(msg);
@@ -577,6 +648,39 @@
     } catch (er) {
       err.textContent = 'Non salvato: ' + er.message; err.hidden = false;
     } finally { btn.disabled = false; }
+  }
+
+  function derivedCard(s, today) {
+    const it = longItems(s)[0];
+    const ln = it.note;
+    const src = series.find((x) => x.id === s.source);
+    const srcEps = src ? epsGrid(src) : null;
+    const state = ln ? (ln.type === 'uscita' && ln.date <= today ? '✓ uscito' : '✓ in agenda') : 'non in agenda';
+    return `
+      <article class="series-card long-card ${s.assignee ? 'owner-' + s.assignee.toLowerCase() : ''} ${s.archived ? 'is-archived' : ''}">
+        <header class="series-head">
+          <div>
+            <span class="hand-kicker small-k">video lungo${s.assignee ? ' di ' + esc(s.assignee) : ''}</span>
+            <h3>${esc(s.name)}</h3>
+          </div>
+          <div class="series-actions">
+            <button type="button" class="ctrl" data-long-edit="${esc(s.id)}">Modifica</button>
+            <button type="button" class="ctrl" data-archive-series="${esc(s.id)}">${s.archived ? 'Riattiva' : 'Archivia'}</button>
+            <button type="button" class="ctrl danger" data-delete-series="${esc(s.id)}" title="Elimina (le note restano in agenda)">✕</button>
+          </div>
+        </header>
+        <div class="long-flow">
+          <div class="flow-step flow-source">
+            <small>Nasce dalla miniserie delle 21</small><b>${src ? esc(src.name) : '—'}</b><em>${src ? `${srcEps.published} episodi su ${src.episodes} usciti` : 'miniserie non trovata'}</em>
+          </div>
+          <span class="flow-arrow">→ episodi uniti →</span>
+          <button type="button" class="flow-step flow-long ${ln ? 'has' : ''}" ${ln ? `data-id="${esc(ln.id)}"` : ''}>
+            <small>Video lungo · 13:00</small><b>${esc(shortDate(ln ? ln.date : s.longDate))}${s.longTime ? ' · ' + esc(s.longTime) : ''}</b><em>${state}</em>
+          </button>
+        </div>
+        <p class="muted small">Video lungo nato da una miniserie: non ha episodi dopo.</p>
+        ${ln ? '' : `<button type="button" class="ctrl primary" data-long-agenda="${esc(s.id)}">Metti in agenda il video lungo</button>`}
+      </article>`;
   }
 
   function renderLong() {
@@ -588,6 +692,7 @@
     }
     const today = todayIso();
     $('#longList').innerHTML = list.map((s) => {
+      if (isDerived(s)) return derivedCard(s, today);
       const items = longItems(s);
       const longIt = items[0];
       const ln = longIt.note;
@@ -613,9 +718,9 @@
           <button type="button" class="flow-step flow-long ${ln ? 'has' : ''}" ${ln ? `data-id="${esc(ln.id)}"` : ''}>
             <small>Video lungo</small><b>${esc(shortDate(s.longDate))}${s.longTime ? ' · ' + esc(s.longTime) : ''}</b><em>${longState}</em>
           </button>
-          <span class="flow-arrow">→ ${s.after == null ? 3 : s.after} giorni →</span>
+          <span class="flow-arrow">→ ${(() => { const d = Math.round((toDate(first.note ? first.note.date : first.date) - toDate(s.longDate)) / 86400000); return d === 1 ? '1 giorno' : d + ' giorni'; })()} →</span>
           <div class="flow-step flow-parts">
-            <small>Miniserie · ${s.episodes} episodi</small><b>dal ${esc(shortDate(first.date))}${s.partsTime ? ' · ' + esc(s.partsTime) : ''}</b><em>${s.assignee ? 'se ne occupa ' + esc(s.assignee) : 'nessuna assegnata'}${s.every > 1 ? ` · ogni ${s.every} giorni` : ''}</em>
+            <small>Miniserie · ${s.episodes} episodi${(() => { const q = queueBefore(s); const fe = seriesNotes(s).filter((n) => n.episode).reduce((m, n) => (!m || n.date < m ? n.date : m), ''); return q && fe && fe === addDays(q.end, 1) ? ` · in coda dopo «${esc(q.name)}»` : ''; })()}</small><b>dal ${esc(shortDate(first.note ? first.note.date : first.date))}${s.partsTime ? ' · ' + esc(s.partsTime) : ''}</b><em>${s.assignee ? 'se ne occupa ' + esc(s.assignee) : 'nessuna assegnata'}${s.every > 1 ? ` · ogni ${s.every} giorni` : ''}</em>
           </div>
         </div>
         <div class="progress"><span style="width:${pct}%"></span></div>
@@ -697,6 +802,11 @@
     if (!payload.length) return;
     try {
       await api('POST', '/api/notes/bulk', { notes: payload });
+      // il video lungo derivato compare anche nella sezione Video lunghi
+      const lungo = after.items.find((it) => it.plan === 'lungo');
+      if (lungo && !lungo.exists && !series.some((x) => x.kind === 'lungo' && x.source === s.id)) {
+        await api('POST', '/api/series', { kind: 'lungo', origin: 'miniserie', source: s.id, name: s.name, episodes: s.episodes, longDate: lungo.date, longTime: lungo.time, assignee: '', editor: me, author: me });
+      }
       toast(`${payload.length} note aggiunte in agenda`);
       await load(true);
     } catch (err) { setStatus('Non salvato', 'err', 'Non salvato: ' + err.message); }
@@ -711,6 +821,7 @@
     renderCalendar(map);
     renderSeries();
     renderLong();
+    if ($('#longOrigin').innerHTML) renderLongForm(); // aggiorna l'elenco delle miniserie nel modulo
   }
 
   /* ---------- Modulo nota ---------- */
@@ -843,7 +954,7 @@
     try {
       if (editing) {
         const r = await api('PUT', '/api/notes/' + encodeURIComponent(editing.id), body);
-        if (r.shifted) toast(`Salvata · slittati anche ${r.shifted === 1 ? '1 episodio' : r.shifted + ' episodi'} dopo, per mantenere il ritmo`, 5000);
+        if (r.shifted || (r.queued && r.queued.length)) toast(`Salvata${r.shifted ? ` · slittati anche ${r.shifted === 1 ? '1 episodio' : r.shifted + ' episodi'} dopo, per mantenere il ritmo` : ''}${queuedMsg(r.queued)}`, 6000);
       } else await api('POST', '/api/notes', body);
       closeForm();
       await load(true);
@@ -1021,6 +1132,19 @@
       if (b) { longAssignee = b.dataset.longWho; renderLongForm(); }
     });
     $('#longCancel').addEventListener('click', resetLongForm);
+    $('#longOrigin').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-long-origin]');
+      if (b) { longOrigin = b.dataset.longOrigin; renderLongForm(); }
+    });
+    $('#longSource').addEventListener('change', (e) => {
+      // propone il giorno: 4 giorni dopo il finale della miniserie scelta
+      const d = derivedDate(e.target.value);
+      const f = $('#longForm');
+      if (d) f.longDate.value = d;
+      const src = series.find((x) => x.id === e.target.value);
+      if (src && !f.name.value.trim()) f.name.value = src.name;
+      renderLongForm();
+    });
     $('#planForm').addEventListener('input', renderPlanPreview);
     $('#planForm').addEventListener('submit', submitPlan);
     $$('[data-close-plan]').forEach((b) => b.addEventListener('click', () => $('#planDialog').close()));

@@ -98,26 +98,31 @@
     <section id="tab-lunghi" class="panel" hidden>
       <div class="page-heading">
         <div>
-          <span class="hand-kicker">dal video lungo alla miniserie</span>
+          <span class="hand-kicker">sempre alle 13:00</span>
           <h2>Video lunghi</h2>
-          <p>Esce il video lungo e qualche giorno dopo parte la miniserie a puntate presa da quel video.</p>
+          <p>Il video lungo nato da una miniserie delle 21 (episodi uniti), oppure diretto, che poi diventa una miniserie a puntate.</p>
         </div>
       </div>
       <form id="longForm" class="card long-form">
         <h3 id="longFormTitle">Nuovo video lungo</h3>
+        <fieldset class="field">
+          <legend>Da dove viene</legend>
+          <div class="segmented origin-choice" id="longOrigin"></div>
+        </fieldset>
         <div class="long-grid">
+          <label class="field span-2 only-derived"><span>Miniserie delle 21 da cui nasce</span><select name="source" id="longSource"></select></label>
           <label class="field span-2"><span>Titolo del video lungo</span><input name="name" maxlength="120" placeholder="Es. Le sette lettere di mia madre" required></label>
           <label class="field"><span>Esce il</span><input name="longDate" type="date" required></label>
           <label class="field"><span>Alle</span><input name="longTime" type="time" value="13:00"></label>
-          <label class="field"><span>Episodi della miniserie</span><input name="episodes" type="number" min="1" max="30" value="6" required></label>
-          <label class="field"><span>Parte dopo (giorni)</span><input name="after" type="number" min="0" max="30" value="3"></label>
-          <label class="field"><span>Un episodio ogni (giorni)</span><input name="every" type="number" min="1" max="14" value="1"></label>
-          <label class="field"><span>Ora degli episodi <span class="muted">(13:00)</span></span><input name="partsTime" type="time" value="13:00"></label>
+          <label class="field only-direct"><span>Episodi della miniserie</span><input name="episodes" type="number" min="1" max="30" value="6" required></label>
+          <label class="field only-direct"><span>Parte dopo (giorni)</span><input name="after" type="number" min="0" max="30" value="3"></label>
+          <label class="field only-direct"><span>Un episodio ogni (giorni)</span><input name="every" type="number" min="1" max="14" value="1"></label>
+          <label class="field only-direct"><span>Ora degli episodi <span class="muted">(13:00)</span></span><input name="partsTime" type="time" value="13:00"></label>
           <fieldset class="field span-2">
-            <legend>Di chi è (video lungo e la sua miniserie)</legend>
+            <legend>Di chi è</legend>
             <div class="segmented" id="longAssignee"></div>
           </fieldset>
-          <label class="check span-2"><input type="checkbox" name="toAgenda" checked> Metti subito in agenda il video lungo e tutti gli episodi</label>
+          <label class="check span-2"><input type="checkbox" name="toAgenda" checked> <span id="toAgendaLabel">Metti subito in agenda</span></label>
         </div>
         <p id="longPreview" class="long-preview"></p>
         <p id="longError" class="form-error" hidden></p>
@@ -147,7 +152,7 @@
           <div class="rule rule-13">
             <span class="rule-time">13:00</span>
             <b>Video lunghi</b>
-            <p>Sia il video lungo <em>diretto</em> (storia completa) sia quello <em>derivato da una miniserie</em> (gli episodi uniti).<br>Alle 13:00 escono anche gli episodi ricavati da un video lungo.</p>
+            <p>Sia il video lungo <em>diretto</em> (storia completa) sia quello <em>derivato da una miniserie</em> (gli episodi uniti).<br>Alle 13:00 escono anche gli episodi ricavati da un video lungo, una miniserie alla volta: la successiva parte solo quando la precedente è finita.</p>
           </div>
           <div class="rule rule-1830">
             <span class="rule-time">18:30</span>
@@ -207,7 +212,12 @@
 
         <article class="guide-card">
           <h3><span>4</span> Video lunghi</h3>
-          <p>Per il video lungo che esce alle 13:00 e la miniserie a puntate ricavata da quel video.</p>
+          <p>Ogni video lungo esce alle 13:00. Ce ne sono di due tipi, da scegliere in “Da dove viene”:</p>
+          <ul>
+            <li><b>Dalla miniserie delle 21</b>: sono gli episodi di una miniserie inedita uniti in un unico video. Scegli la miniserie da cui nasce: l'agenda propone il giorno (4 giorni dopo il finale). <b>Non ha episodi dopo</b>.</li>
+            <li><b>Diretto → diventa miniserie</b>: una storia completa che poi viene divisa in episodi, che escono alle 13:00.</li>
+          </ul>
+          <p>Per i video lunghi diretti:</p>
           <ul>
             <li>Scrivi titolo, giorno di uscita e <b>di chi è</b> (Monica o Giulia): per esempio lunedì il video lungo di Monica, mercoledì quello di Giulia. Ognuno ha la sua scheda, nel colore di chi se ne occupa.</li>
             <li>Già impostati: video lungo alle <b>13:00</b>, <b>6 episodi</b> che partono <b>3 giorni dopo</b>, uno al giorno alle <b>13:00</b>. Tutto si può cambiare.</li>
@@ -216,6 +226,7 @@
             <li>Nella scheda: le caselle degli episodi diventano piene quando la nota dell'episodio è un'<b>Uscita</b>. Una casella vuota si tocca per crearne la nota.</li>
             <li><b>Gli episodi slittano insieme</b>: se in agenda qualcuno sposta un episodio (per esempio di un giorno), anche gli episodi dopo, non ancora usciti, si spostano degli stessi giorni. Così il ritmo di una puntata al giorno resta, qualunque sia il giorno della settimana. Gli episodi già usciti non si muovono.</li>
             <li>Se si sposta il <b>video lungo</b>, slittano con lui tutti gli episodi non ancora usciti.</li>
+            <li><b>Una miniserie alla volta</b>: si finisce sempre prima la miniserie del video lungo precedente. Quella del video lungo successivo parte per forza il giorno dopo l'ultimo episodio della precedente, anche se è di un'altra persona. Se la precedente slitta, la successiva slitta con lei.</li>
             <li><b>Modifica</b>: puoi cambiare giorno, orari, numero di episodi e di chi è. Le note non ancora uscite si aggiornano da sole e gli spostamenti fatti a mano restano.</li>
           </ul>
         </article>

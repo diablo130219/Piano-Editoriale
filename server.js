@@ -136,6 +136,10 @@ function cleanSeries(input, base) {
     author: AUTHORS.includes(src.author) ? src.author : editorOf(input, AUTHORS[0]),
     // "lungo" = video lungo da cui nasce una miniserie a puntate
     kind: src.kind === 'lungo' ? 'lungo' : 'miniserie',
+    // per un video lungo: "miniserie" = episodi uniti di una miniserie delle 21 (niente episodi dopo),
+    // "diretto" = storia completa che poi diventa una miniserie alle 13
+    origin: src.kind === 'lungo' ? (src.origin === 'diretto' ? 'diretto' : 'miniserie') : '',
+    source: clip(src.source, 60),
     longDate: src.longDate || '',
     longTime: src.longTime || '',
     after: intIn(src.after, 0, 30),
@@ -194,7 +198,14 @@ function cascade(state, before, after, editor) {
   if (!after.series || before.date === after.date || !isDate(before.date)) return 0;
   const delta = daysBetween(before.date, after.date);
   const s = state.series.find((x) => x.id === after.series);
-  const isLong = after.plan === 'lungo';
+  // solo il video lungo "diretto" trascina i suoi episodi; quello nato da una miniserie no
+  const isLong = after.plan === 'lungo' && s && s.kind === 'lungo';
+  if (after.plan === 'lungo' && !isLong) {
+    // video lungo nato da una miniserie: aggiorna solo la data sulla sua scheda
+    const now0 = new Date().toISOString();
+    state.series = state.series.map((x) => (x.kind === 'lungo' && x.origin === 'miniserie' && x.source === after.series ? Object.assign({}, x, { longDate: after.date, updatedAt: now0 }) : x));
+    return 0;
+  }
   if (!isLong && !after.episode) return 0;
   let moved = 0;
   const now = new Date().toISOString();
@@ -214,6 +225,32 @@ function cascade(state, before, after, editor) {
     });
   }
   return moved;
+}
+
+/* ---------- Una miniserie da video lungo alla volta ----------
+   Le miniserie nate dai video lunghi escono una dopo l'altra: la successiva parte solo
+   il giorno dopo l'ultimo episodio della precedente. Se serve, i suoi episodi non ancora
+   usciti slittano in avanti (mai indietro). Restituisce i nomi delle miniserie spostate. */
+function reflowLong(state, editor) {
+  const longs = state.series.filter((x) => x.kind === 'lungo' && !x.archived)
+    .sort((a, b) => (a.longDate || '').localeCompare(b.longDate || '') || (a.createdAt || '').localeCompare(b.createdAt || ''));
+  const changed = [];
+  const now = new Date().toISOString();
+  let prevEnd = null;
+  for (const sr of longs) {
+    const eps = state.notes.filter((n) => n.series === sr.id && n.episode).sort((a, b) => a.date.localeCompare(b.date));
+    if (!eps.length) continue;
+    const first = eps[0];
+    if (prevEnd && first.date <= prevEnd && !eps.some((n) => n.type === 'uscita')) {
+      const delta = daysBetween(first.date, addDaysIso(prevEnd, 1));
+      const ids = new Set(eps.map((n) => n.id));
+      state.notes = state.notes.map((n) => (ids.has(n.id) ? Object.assign({}, n, { date: addDaysIso(n.date, delta), updatedAt: now, updatedBy: editor || n.updatedBy }) : n));
+      changed.push(sr.name);
+    }
+    const end = state.notes.filter((n) => n.series === sr.id && n.episode).reduce((m, n) => (n.date > m ? n.date : m), '');
+    if (end && (!prevEnd || end > prevEnd)) prevEnd = end;
+  }
+  return changed;
 }
 
 const COLLECTIONS = {
@@ -300,10 +337,11 @@ app.post('/api/notes/bulk', async (req, res) => {
     const series = await exclusive(async () => {
       const state = await readState();
       state.notes = state.notes.concat(items);
+      const queued = reflowLong(state, req.body.editor);
       await writeState(state);
-      return state.series;
+      return { series: state.series, queued, notes: state.notes.filter((n) => items.some((it) => it.id === n.id)) };
     });
-    res.status(201).json({ notes: items, database: Boolean(supabase) });
+    res.status(201).json({ notes: series.notes, queued: series.queued, database: Boolean(supabase) });
   } catch (err) { fail(res, err, 'Errore nel salvare le note'); }
 });
 
@@ -336,8 +374,9 @@ for (const [name, { clean, label }] of Object.entries(COLLECTIONS)) {
         state[name][i] = item;
         // spostando un episodio (o il video lungo) slittano anche quelli dopo, se non si chiede il contrario
         const shifted = name === 'notes' && !(req.body && req.body.soloQuesta) ? cascade(state, before, item, req.body && req.body.editor) : 0;
+        const queued = name === 'notes' || name === 'series' ? reflowLong(state, req.body && req.body.editor) : [];
         await writeState(state);
-        return { status: 200, body: { item, note: item, shifted, database: Boolean(supabase) }, before, series: state.series };
+        return { status: 200, body: { item, note: item, shifted, queued, database: Boolean(supabase) }, before, series: state.series };
       });
       res.status(result.status).json(result.body);
     } catch (err) { fail(res, err, `Errore nel salvare: ${label}`); }
