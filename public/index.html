@@ -30,10 +30,14 @@
 
     <nav class="tabs" role="tablist"><span class="nav-caption">WORKSPACE</span>
       <button class="tab active" data-tab="agenda" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18M8 15h2m4 0h2"/></svg>Agenda</button>
+      <button class="tab" data-tab="lunghi" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 9h19M2.5 15h19M7 5v4M12 5v4M17 5v4M7 15v4M12 15v4M17 15v4"/></svg>Video lunghi</button>
       <button class="tab" data-tab="miniserie" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg>Miniserie</button>
+      <button class="tab" data-tab="guida" role="tab"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2.3-2.5 3.9M12 17h.01"/></svg>Guida</button>
     </nav>
 
     <a class="backup-link" href="/api/export" download title="Scarica una copia di tutte le note e le miniserie"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>Scarica copia</a>
+
+    <button type="button" class="reset-link" id="resetOpen">Azzera calendario</button>
 
     <div class="who" role="group" aria-label="Chi sta scrivendo">
       <span class="who-label">SCRIVO COME</span>
@@ -88,6 +92,152 @@
       </div>
 
       <div id="calendar" class="calendar"></div>
+    </section>
+
+    <!-- VIDEO LUNGHI -->
+    <section id="tab-lunghi" class="panel" hidden>
+      <div class="page-heading">
+        <div>
+          <span class="hand-kicker">dal video lungo alla miniserie</span>
+          <h2>Video lunghi</h2>
+          <p>Esce il video lungo e qualche giorno dopo parte la miniserie a puntate presa da quel video.</p>
+        </div>
+      </div>
+      <form id="longForm" class="card long-form">
+        <h3 id="longFormTitle">Nuovo video lungo</h3>
+        <div class="long-grid">
+          <label class="field span-2"><span>Titolo del video lungo</span><input name="name" maxlength="120" placeholder="Es. Le sette lettere di mia madre" required></label>
+          <label class="field"><span>Esce il</span><input name="longDate" type="date" required></label>
+          <label class="field"><span>Alle</span><input name="longTime" type="time" value="13:00"></label>
+          <label class="field"><span>Episodi della miniserie</span><input name="episodes" type="number" min="1" max="30" value="6" required></label>
+          <label class="field"><span>Parte dopo (giorni)</span><input name="after" type="number" min="0" max="30" value="3"></label>
+          <label class="field"><span>Un episodio ogni (giorni)</span><input name="every" type="number" min="1" max="14" value="1"></label>
+          <label class="field"><span>Ora degli episodi <span class="muted">(13:00)</span></span><input name="partsTime" type="time" value="13:00"></label>
+          <fieldset class="field span-2">
+            <legend>Chi cura la miniserie</legend>
+            <div class="segmented" id="longAssignee"></div>
+          </fieldset>
+          <label class="check span-2"><input type="checkbox" name="toAgenda" checked> Metti subito in agenda il video lungo e tutti gli episodi</label>
+        </div>
+        <p id="longPreview" class="long-preview"></p>
+        <p id="longError" class="form-error" hidden></p>
+        <div class="dialog-actions">
+          <button type="button" class="ctrl" id="longCancel" hidden>Annulla modifica</button>
+          <span class="spacer"></span>
+          <button class="ctrl primary" type="submit" id="longSubmit">+ Aggiungi video lungo</button>
+        </div>
+      </form>
+      <div id="longList" class="series-list"></div>
+    </section>
+
+    <!-- GUIDA -->
+    <section id="tab-guida" class="panel guide" hidden>
+      <div class="page-heading">
+        <div>
+          <span class="hand-kicker">come si usa</span>
+          <h2>La guida dell'agenda</h2>
+          <p>Le regole degli orari e come funziona ogni parte dell'agenda.</p>
+        </div>
+      </div>
+
+      <article class="guide-rules">
+        <h3>Le regole degli orari</h3>
+        <p class="lead">Ogni orario ha un solo tipo di video. Non si mescolano.</p>
+        <div class="rules-grid">
+          <div class="rule rule-13">
+            <span class="rule-time">13:00</span>
+            <b>Video lunghi</b>
+            <p>Sia il video lungo <em>diretto</em> (storia completa) sia quello <em>derivato da una miniserie</em> (gli episodi uniti).<br>Alle 13:00 escono anche gli episodi ricavati da un video lungo.</p>
+          </div>
+          <div class="rule rule-1830">
+            <span class="rule-time">18:30</span>
+            <b>Autoconclusivi</b>
+            <p><strong>Solo ed esclusivamente</strong> le storie che finiscono in un solo video.</p>
+          </div>
+          <div class="rule rule-21">
+            <span class="rule-time">21:00</span>
+            <b>Miniserie inedite</b>
+            <p><strong>Solo ed esclusivamente</strong> gli episodi delle miniserie nuove, mai uscite prima.</p>
+          </div>
+        </div>
+        <p class="muted small">Nella scheda della nota, sotto l'ora, i pulsanti 13:00 · 18:30 · 21:00 ricordano a cosa serve ogni orario e dicono se è già occupato.</p>
+      </article>
+
+      <div class="guide-grid">
+        <article class="guide-card">
+          <h3><span>1</span> Scrivo come</h3>
+          <p>In fondo alla barra laterale (sul telefono, in alto) scegli <b>Monica</b> o <b>Giulia</b>. Il telefono o il computer se lo ricorda.</p>
+          <ul>
+            <li>Le note nuove vengono firmate col tuo nome.</li>
+            <li>I colori cambiano: <b>bronzo</b> per Monica, <b>rosa</b> per Giulia.</li>
+            <li>Nel riepilogo vedi quello che <b>tocca a te</b>.</li>
+          </ul>
+        </article>
+
+        <article class="guide-card">
+          <h3><span>2</span> Agenda</h3>
+          <ul>
+            <li><b>La pagina di oggi</b>: le note del giorno sui foglietti. Tocca un foglietto per aprirlo, oppure “Scrivi un'altra riga” per aggiungerne uno.</li>
+            <li><b>Il mese</b> (in alto a destra): i pallini colorati dicono che tipo di note ci sono, le lettere M e G chi le ha scritte. Tocca un giorno per andarci; con ‹ › cambi mese.</li>
+            <li><b>Il riepilogo</b>: uscite e video degli ultimi 7 giorni, cose da creare, idee aperte e quello che tocca a te.</li>
+            <li><b>Le prossime pagine</b>: scorrendo in basso trovi i giorni divisi per settimana. Con “+ scrivi” aggiungi una nota a quel giorno.</li>
+            <li><b>Giorni passati</b> mostra anche i giorni indietro; il menu dei giorni sceglie fin dove arrivare; <b>Oggi</b> ti riporta al giorno di oggi.</li>
+            <li><b>Spostare una nota</b>: dal computer trascinala su un altro giorno. Dal telefono aprila e cambia la data.</li>
+          </ul>
+        </article>
+
+        <article class="guide-card">
+          <h3><span>3</span> La nota</h3>
+          <p>Ogni nota ha un tipo, con il suo colore:</p>
+          <ul class="types">
+            <li><i class="dot type-uscita"></i><b>Uscita</b> – un video pubblicato.</li>
+            <li><i class="dot type-video"></i><b>Video fatto</b> – registrato o montato, pronto.</li>
+            <li><i class="dot type-creare"></i><b>Da creare</b> – una cosa da fare (testo, voce, montaggio, thumbnail…). Si spunta “Già creato”.</li>
+            <li><i class="dot type-idea"></i><b>Idea</b> – da tenere a mente. Si spunta “Idea già realizzata”.</li>
+          </ul>
+          <ul>
+            <li><b>Data e ora</b>: usa i pulsanti degli orari. Se l'orario è già preso da un'uscita o da un video, compare un avviso con gli orari liberi; puoi comunque salvare con “Salva comunque”.</li>
+            <li><b>Tocca a</b>: chi deve occuparsene (Monica, Giulia o nessuna).</li>
+            <li><b>Miniserie ed episodio</b>: collega la nota a una miniserie o a un video lungo, così compare nella sua scheda.</li>
+            <li><b>Link</b>: per esempio l'indirizzo del video su YouTube.</li>
+            <li><b>Duplica</b>: crea una copia. Se la nota è un episodio, propone già quello dopo, il giorno dopo.</li>
+            <li><b>Elimina</b>: cancella la nota (non si può annullare).</li>
+          </ul>
+        </article>
+
+        <article class="guide-card">
+          <h3><span>4</span> Video lunghi</h3>
+          <p>Per il video lungo che esce alle 13:00 e la miniserie a puntate ricavata da quel video.</p>
+          <ul>
+            <li>Scrivi titolo e giorno di uscita. Già impostati: video lungo alle <b>13:00</b>, <b>6 episodi</b> che partono <b>3 giorni dopo</b>, uno al giorno alle <b>13:00</b>, curati da <b>Giulia</b>. Tutto si può cambiare.</li>
+            <li>Sotto il modulo vedi il percorso con le date prima di salvare.</li>
+            <li>Con “Metti subito in agenda” entrano da sole la nota del video lungo e quelle di tutti gli episodi.</li>
+            <li>Nella scheda: le caselle degli episodi diventano piene quando la nota dell'episodio è un'<b>Uscita</b>. Una casella vuota si tocca per crearne la nota.</li>
+            <li><b>Modifica</b>: se cambi il giorno di uscita, si spostano da sole anche le note non ancora uscite.</li>
+          </ul>
+        </article>
+
+        <article class="guide-card">
+          <h3><span>5</span> Miniserie</h3>
+          <p>Per le miniserie inedite, che escono <b>solo alle 21:00</b>.</p>
+          <ul>
+            <li>Aggiungi la miniserie con nome e numero di episodi (di solito 7).</li>
+            <li><b>Pianifica episodi</b>: scegli il primo giorno e crea tutti gli episodi in agenda, uno al giorno alle 21:00. Quelli che ci sono già vengono saltati.</li>
+            <li>Le caselle e la barra mostrano quanti episodi sono usciti.</li>
+            <li><b>Dopo il finale</b>: quando c'è l'ultimo episodio, la scheda propone il video lungo derivato (alle 13:00, 4 giorni dopo il finale), lo Short di anticipazione 3 giorni prima e gli estratti. Li aggiungi con un tasto.</li>
+            <li><b>Archivia</b> una miniserie finita per tenerla da parte; <b>✕</b> la elimina ma lascia le note in agenda.</li>
+          </ul>
+        </article>
+
+        <article class="guide-card">
+          <h3><span>6</span> Copia, telefono e aggiornamenti</h3>
+          <ul>
+            <li><b>Scarica copia</b> (barra laterale): scarica un file con tutte le note e le miniserie, da tenere come riserva.</li>
+            <li><b>Sincronizzato</b> (in alto) vuol dire che tutto è salvato. L'agenda si aggiorna da sola ogni 30 secondi, così vedi le note dell'altra.</li>
+            <li><b>Sul telefono</b>: dal browser scegli “Aggiungi a schermata Home” e l'agenda si apre come un'app, con il logo di Tra le Righe.</li>
+          </ul>
+        </article>
+      </div>
     </section>
 
     <!-- MINISERIE -->
@@ -192,6 +342,27 @@
         <span class="spacer"></span>
         <button type="button" class="ctrl" data-close-plan>Annulla</button>
         <button type="submit" class="ctrl primary">Crea in agenda</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- AZZERA -->
+  <dialog id="resetDialog" class="dialog">
+    <form id="resetForm" method="dialog">
+      <div class="dialog-head">
+        <h2>Azzera il calendario</h2>
+        <button type="button" class="icon-close" data-close-reset aria-label="Chiudi">✕</button>
+      </div>
+      <p>Cancella <b>tutte le note</b> dell'agenda, per Monica e per Giulia. <b>Non si può annullare.</b></p>
+      <p class="muted small">Prima di farlo, scarica una copia: se serve, le note si possono recuperare da lì.</p>
+      <a class="ctrl" href="/api/export" download>⤓ Scarica prima una copia</a>
+      <label class="check"><input type="checkbox" name="tutto"> Cancella anche miniserie e video lunghi</label>
+      <label class="field"><span>Per confermare scrivi <b>AZZERA</b></span><input name="conferma" autocomplete="off" placeholder="AZZERA"></label>
+      <p id="resetError" class="form-error" hidden></p>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="button" class="ctrl" data-close-reset>Annulla</button>
+        <button type="submit" class="ctrl danger" id="resetGo" disabled>Azzera</button>
       </div>
     </form>
   </dialog>

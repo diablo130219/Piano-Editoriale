@@ -134,10 +134,27 @@ function cleanSeries(input, base) {
     notes: clip(src.notes, 1000),
     archived: Boolean(src.archived),
     author: AUTHORS.includes(src.author) ? src.author : editorOf(input, AUTHORS[0]),
+    // "lungo" = video lungo da cui nasce una miniserie a puntate
+    kind: src.kind === 'lungo' ? 'lungo' : 'miniserie',
+    longDate: src.longDate || '',
+    longTime: src.longTime || '',
+    after: intIn(src.after, 0, 30),
+    every: intIn(src.every, 1, 14),
+    partsTime: src.partsTime || '',
+    assignee: src.assignee || '',
     createdAt: base ? base.createdAt : now,
     updatedAt: now
   };
-  if (!s.name) return { error: 'Dai un nome alla miniserie' };
+  if (!s.name) return { error: s.kind === 'lungo' ? 'Scrivi il titolo del video lungo' : 'Dai un nome alla miniserie' };
+  if (s.kind === 'lungo') {
+    if (!isDate(s.longDate)) return { error: 'Data di uscita del video lungo mancante' };
+    if (s.longTime && !isTime(s.longTime)) return { error: 'Ora del video lungo non valida' };
+    if (s.partsTime && !isTime(s.partsTime)) return { error: 'Ora degli episodi non valida' };
+    if (Number.isNaN(s.after) || Number.isNaN(s.every)) return { error: 'Giorni non validi' };
+    if (s.after === null) s.after = 3;
+    if (s.every === null) s.every = 1;
+    if (s.assignee && !AUTHORS.includes(s.assignee)) return { error: 'Persona non valida' };
+  }
   if (Number.isNaN(intIn(src.episodes, 1, 30))) return { error: 'Numero di episodi non valido (1-30)' };
   return { item: s };
 }
@@ -205,6 +222,23 @@ app.get('/api/export', async (req, res) => {
     res.setHeader('Content-Disposition', `attachment; filename="agenda-tra-le-righe-${day}.json"`);
     res.type('application/json').send(JSON.stringify(Object.assign({ app: 'Agenda Tra le Righe', esportato: new Date().toISOString() }, state), null, 2));
   } catch (err) { fail(res, err, 'Errore nel preparare la copia'); }
+});
+
+/* Azzera il calendario: cancella tutte le note (e, se richiesto, anche miniserie e video lunghi) */
+app.post('/api/azzera', async (req, res) => {
+  const body = req.body || {};
+  if (body.conferma !== 'AZZERA') return res.status(400).json({ error: 'Per azzerare scrivi AZZERA' });
+  try {
+    const out = await exclusive(async () => {
+      const state = await readState();
+      const removed = { note: state.notes.length, serie: body.tutto ? state.series.length : 0 };
+      state.notes = [];
+      if (body.tutto) state.series = [];
+      await writeState(state);
+      return removed;
+    });
+    res.json(Object.assign({ ok: true }, out));
+  } catch (err) { fail(res, err, 'Errore nell\'azzerare il calendario'); }
 });
 
 /* Compatibilità con la versione precedente */

@@ -69,6 +69,14 @@ const { app } = require('../server');
     r = await call('POST', '/api/series', { name: '' });
     assert.strictEqual(r.status, 400);
 
+    // video lungo con la sua miniserie
+    r = await call('POST', '/api/series', { kind: 'lungo', name: 'Le sette lettere', episodes: 6, longDate: '2026-12-13', longTime: '13:00', after: 3, partsTime: '21:00', assignee: 'Giulia', editor: 'Monica' });
+    assert.strictEqual(r.status, 201);
+    assert.strictEqual(r.json.item.kind, 'lungo');
+    assert.strictEqual(r.json.item.every, 1);
+    r = await call('POST', '/api/series', { kind: 'lungo', name: 'Senza data', episodes: 6 });
+    assert.strictEqual(r.status, 400);
+
     // più note insieme collegate alla miniserie
     const eps = [1, 2, 3].map((e) => ({ date: `2026-12-2${e}`, time: '21:00', type: 'creare', author: 'Monica', title: `Ep. ${e}`, series: sid, episode: e }));
     r = await call('POST', '/api/notes/bulk', { notes: eps });
@@ -80,7 +88,7 @@ const { app } = require('../server');
     // eliminando la miniserie le note restano, scollegate
     await call('DELETE', '/api/series/' + sid);
     r = await call('GET', '/api/data');
-    assert.strictEqual(r.json.series.length, 0);
+    assert.strictEqual(r.json.series.filter((s) => s.kind !== 'lungo').length, 0);
     assert.ok(r.json.notes.filter((n) => n.title.startsWith('Ep. ')).every((n) => n.series !== sid));
 
     // banca di titoli e frasi
@@ -98,6 +106,18 @@ const { app } = require('../server');
     assert.ok(/attachment/.test(ex.headers.get('content-disposition')));
     const dump = await ex.json();
     assert.ok(Array.isArray(dump.notes) && Array.isArray(dump.bank) && Array.isArray(dump.series));
+
+    // azzera: serve la parola di conferma
+    r = await call('POST', '/api/azzera', { conferma: 'no' });
+    assert.strictEqual(r.status, 400);
+    r = await call('POST', '/api/azzera', { conferma: 'AZZERA' });
+    assert.ok(r.json.ok && r.json.note > 0);
+    r = await call('GET', '/api/data');
+    assert.strictEqual(r.json.notes.length, 0);
+    assert.ok(r.json.series.length > 0); // miniserie e video lunghi restano
+    await call('POST', '/api/azzera', { conferma: 'AZZERA', tutto: true });
+    r = await call('GET', '/api/data');
+    assert.strictEqual(r.json.series.length, 0);
 
     console.log('Test agenda: OK');
   } catch (e) {
