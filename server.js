@@ -178,6 +178,44 @@ function cleanBank(input, base) {
   return { item: b };
 }
 
+/* ---------- Episodi che slittano insieme ----------
+   Se una nota di una miniserie (o di un video lungo) cambia giorno, gli episodi che vengono dopo
+   e non sono ancora usciti si spostano degli stessi giorni: il ritmo resta quello di prima. */
+function addDaysIso(iso, n) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d + n));
+  return t.toISOString().slice(0, 10);
+}
+function daysBetween(a, b) {
+  const p = (x) => { const [y, m, d] = x.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  return Math.round((p(b) - p(a)) / 86400000);
+}
+function cascade(state, before, after, editor) {
+  if (!after.series || before.date === after.date || !isDate(before.date)) return 0;
+  const delta = daysBetween(before.date, after.date);
+  const s = state.series.find((x) => x.id === after.series);
+  const isLong = after.plan === 'lungo';
+  if (!isLong && !after.episode) return 0;
+  let moved = 0;
+  const now = new Date().toISOString();
+  state.notes = state.notes.map((n) => {
+    if (n.id === after.id || n.series !== after.series || !n.episode || n.type === 'uscita') return n;
+    if (!isLong && n.episode <= after.episode) return n;
+    moved++;
+    return Object.assign({}, n, { date: addDaysIso(n.date, delta), updatedAt: now, updatedBy: editor || n.updatedBy });
+  });
+  // tiene aggiornata la scheda del video lungo
+  if (s && s.kind === 'lungo') {
+    state.series = state.series.map((x) => {
+      if (x.id !== s.id) return x;
+      if (isLong) return Object.assign({}, x, { longDate: after.date, updatedAt: now });
+      if (after.episode === 1) return Object.assign({}, x, { after: Math.max(0, daysBetween(x.longDate, after.date)), updatedAt: now });
+      return x;
+    });
+  }
+  return moved;
+}
+
 const COLLECTIONS = {
   notes: { clean: cleanNote, label: 'Nota' },
   series: { clean: cleanSeries, label: 'Miniserie' },
@@ -296,8 +334,10 @@ for (const [name, { clean, label }] of Object.entries(COLLECTIONS)) {
         const before = state[name][i];
         state[name] = state[name].slice();
         state[name][i] = item;
+        // spostando un episodio (o il video lungo) slittano anche quelli dopo, se non si chiede il contrario
+        const shifted = name === 'notes' && !(req.body && req.body.soloQuesta) ? cascade(state, before, item, req.body && req.body.editor) : 0;
         await writeState(state);
-        return { status: 200, body: { item, note: item, database: Boolean(supabase) }, before, series: state.series };
+        return { status: 200, body: { item, note: item, shifted, database: Boolean(supabase) }, before, series: state.series };
       });
       res.status(result.status).json(result.body);
     } catch (err) { fail(res, err, `Errore nel salvare: ${label}`); }

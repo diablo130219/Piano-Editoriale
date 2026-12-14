@@ -107,6 +107,37 @@ const { app } = require('../server');
     const dump = await ex.json();
     assert.ok(Array.isArray(dump.notes) && Array.isArray(dump.bank) && Array.isArray(dump.series));
 
+    // episodi che slittano: sposto l'Ep. 2 di un giorno, slittano 3 e 4 ma non l'1 né quelli già usciti
+    r = await call('POST', '/api/series', { kind: 'lungo', name: 'Slitta', episodes: 4, longDate: '2027-01-02', longTime: '13:00', after: 3, partsTime: '13:00', editor: 'Monica' });
+    const lid = r.json.item.id;
+    const parts = [
+      { date: '2027-01-02', time: '13:00', type: 'uscita', author: 'Monica', title: 'Video lungo', series: lid, plan: 'lungo' },
+      { date: '2027-01-05', time: '13:00', type: 'creare', author: 'Monica', title: 'Ep. 1', series: lid, episode: 1 },
+      { date: '2027-01-06', time: '13:00', type: 'creare', author: 'Monica', title: 'Ep. 2', series: lid, episode: 2 },
+      { date: '2027-01-07', time: '13:00', type: 'uscita', author: 'Monica', title: 'Ep. 3', series: lid, episode: 3 },
+      { date: '2027-01-08', time: '13:00', type: 'creare', author: 'Monica', title: 'Ep. 4', series: lid, episode: 4 }
+    ];
+    r = await call('POST', '/api/notes/bulk', { notes: parts });
+    const byTitle = (list, t) => list.find((n) => n.series === lid && n.title === t);
+    const ep2 = byTitle(r.json.notes, 'Ep. 2');
+    r = await call('PUT', '/api/notes/' + ep2.id, { date: '2027-01-07', editor: 'Giulia' });
+    assert.strictEqual(r.json.shifted, 1); // solo l'Ep. 4 (l'Ep. 3 è già uscito)
+    r = await call('GET', '/api/data');
+    assert.strictEqual(byTitle(r.json.notes, 'Ep. 1').date, '2027-01-05');
+    assert.strictEqual(byTitle(r.json.notes, 'Ep. 3').date, '2027-01-07');
+    assert.strictEqual(byTitle(r.json.notes, 'Ep. 4').date, '2027-01-09');
+    // sposto il video lungo di 2 giorni: slittano tutti gli episodi non usciti e la scheda si aggiorna
+    const lng = byTitle(r.json.notes, 'Video lungo');
+    r = await call('PUT', '/api/notes/' + lng.id, { date: '2027-01-04', editor: 'Monica' });
+    assert.strictEqual(r.json.shifted, 3);
+    r = await call('GET', '/api/data');
+    assert.strictEqual(byTitle(r.json.notes, 'Ep. 1').date, '2027-01-07');
+    assert.strictEqual(r.json.series.find((x) => x.id === lid).longDate, '2027-01-04');
+    // con soloQuesta si sposta solo quella nota
+    const e1 = byTitle(r.json.notes, 'Ep. 1');
+    r = await call('PUT', '/api/notes/' + e1.id, { date: '2027-01-08', soloQuesta: true });
+    assert.strictEqual(r.json.shifted, 0);
+
     // azzera: serve la parola di conferma
     r = await call('POST', '/api/azzera', { conferma: 'no' });
     assert.strictEqual(r.status, 400);

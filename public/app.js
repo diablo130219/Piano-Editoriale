@@ -134,8 +134,9 @@
     renderAll();
     setStatus('Salvataggio…', 'pending');
     try {
-      await api('PUT', '/api/notes/' + encodeURIComponent(id), Object.assign({ editor: me }, patch));
-      if (message) toast(message);
+      const r = await api('PUT', '/api/notes/' + encodeURIComponent(id), Object.assign({ editor: me }, patch));
+      const extra = r.shifted ? ` · slittati anche ${r.shifted === 1 ? '1 episodio' : r.shifted + ' episodi'} dopo` : '';
+      if (message || extra) toast((message || 'Salvato') + extra, extra ? 5000 : 2600);
       await load(true);
     } catch (err) {
       setStatus('Non salvato', 'err', 'Modifica non salvata: ' + err.message);
@@ -450,7 +451,7 @@
   function longItems(s) {
     const today = todayIso();
     const first = addDays(s.longDate, s.after == null ? 3 : s.after);
-    const items = [{ plan: 'lungo', date: s.longDate, time: s.longTime || '', title: `Video lungo – ${s.name}`, type: s.longDate <= today ? 'uscita' : 'creare', assignee: '' }];
+    const items = [{ plan: 'lungo', date: s.longDate, time: s.longTime || '', title: `Video lungo – ${s.name}`, type: s.longDate <= today ? 'uscita' : 'creare', assignee: s.assignee || '' }];
     for (let e = 1; e <= s.episodes; e++) {
       items.push({ episode: e, date: addDays(first, (e - 1) * (s.every || 1)), time: s.partsTime || '', title: `${s.name} – Ep. ${e}`, type: 'creare', assignee: s.assignee || '' });
     }
@@ -459,8 +460,9 @@
     return items;
   }
 
-  /* Crea in agenda quello che manca e sposta le note non ancora uscite se le date sono cambiate */
-  async function syncLong(s, moveExisting) {
+  /* Crea in agenda quello che manca. Con "old" (la scheda prima della modifica) sposta le note non ancora uscite
+     delle stesse differenze: così restano anche gli slittamenti fatti a mano in agenda. */
+  async function syncLong(s, old) {
     const items = longItems(s);
     const missing = items.filter((it) => !it.note).map((it) => ({
       date: it.date, time: it.time, type: it.type, author: me, editor: me, title: it.title,
@@ -469,18 +471,27 @@
     }));
     if (missing.length) await api('POST', '/api/notes/bulk', { notes: missing });
     let moved = 0;
-    if (moveExisting) {
+    if (old) {
+      const longDelta = Math.round((toDate(s.longDate) - toDate(old.longDate)) / 86400000);
+      const partsDelta = longDelta + ((s.after == null ? 3 : s.after) - (old.after == null ? 3 : old.after));
+      const rhythmChanged = (s.every || 1) !== (old.every || 1);
       for (const it of items) {
         const n = it.note;
         if (!n) continue;
-        // il video lungo segue sempre la nuova data; gli episodi già usciti restano dove sono
+        // il video lungo segue sempre la sua data; gli episodi già usciti restano dove sono
         if (!it.plan && n.type === 'uscita') continue;
         const patch = {};
-        if (n.date !== it.date) patch.date = it.date;
-        if ((n.time || '') !== it.time) patch.time = it.time;
+        const newDate = it.plan ? s.longDate : rhythmChanged ? it.date : addDays(n.date, partsDelta);
+        if (n.date !== newDate) patch.date = newDate;
+        const oldTime = it.plan ? old.longTime : old.partsTime;
+        if ((oldTime || '') !== it.time && (n.time || '') !== it.time) patch.time = it.time;
         if (it.plan && patch.date && n.type !== it.type) patch.type = it.type;
-        if (it.episode && (n.assignee || '') !== it.assignee) patch.assignee = it.assignee;
-        if (Object.keys(patch).length) { await api('PUT', '/api/notes/' + encodeURIComponent(n.id), Object.assign({ editor: me }, patch)); moved++; }
+        if ((old.assignee || '') !== (s.assignee || '') && (n.assignee || '') !== it.assignee) patch.assignee = it.assignee;
+        if (Object.keys(patch).length) {
+          // soloQuesta: qui sposto io ogni nota, il server non deve far slittare le altre
+          await api('PUT', '/api/notes/' + encodeURIComponent(n.id), Object.assign({ editor: me, soloQuesta: true }, patch));
+          moved++;
+        }
       }
     }
     return { created: missing.length, moved };
@@ -502,9 +513,9 @@
     if (!v.longDate) { $('#longPreview').innerHTML = ''; return; }
     const first = addDays(v.longDate, v.after);
     const last = addDays(first, (v.episodes - 1) * v.every);
-    $('#longPreview').innerHTML = `<span class="lp-step lp-long">▶ <b>${esc(shortDate(v.longDate))}</b>${v.longTime ? ' ' + v.longTime : ''} · video lungo</span>
+    $('#longPreview').innerHTML = `<span class="lp-step lp-long">▶ <b>${esc(shortDate(v.longDate))}</b>${v.longTime ? ' ' + v.longTime : ''} · video lungo${v.assignee ? ` di ${esc(v.assignee)}` : ''}</span>
       <span class="lp-arrow">→</span>
-      <span class="lp-step lp-parts">❖ <b>${esc(shortDate(first))}</b>${v.partsTime ? ' ' + v.partsTime : ''} · parte la miniserie${v.assignee ? ` di ${esc(v.assignee)}` : ''}</span>
+      <span class="lp-step lp-parts">❖ <b>${esc(shortDate(first))}</b>${v.partsTime ? ' ' + v.partsTime : ''} · parte la miniserie</span>
       <span class="lp-arrow">→</span>
       <span class="lp-step">finale Ep. ${v.episodes} · <b>${esc(shortDate(last))}</b></span>`;
   }
@@ -548,6 +559,7 @@
     const btn = $('#longSubmit');
     btn.disabled = true;
     try {
+      const old = longEditId ? Object.assign({}, series.find((x) => x.id === longEditId)) : null;
       const json = longEditId
         ? await api('PUT', '/api/series/' + encodeURIComponent(longEditId), v)
         : await api('POST', '/api/series', v);
@@ -555,7 +567,7 @@
       let msg = longEditId ? 'Video lungo aggiornato' : 'Video lungo aggiunto';
       if (toAgenda) {
         const s = series.find((x) => x.id === json.item.id) || json.item;
-        const r = await syncLong(s, Boolean(longEditId));
+        const r = await syncLong(s, old);
         if (r.created) msg += ` · ${r.created} note in agenda`;
         if (r.moved) msg += ` · ${r.moved} spostate`;
         await load(true);
@@ -585,10 +597,10 @@
       const missing = items.filter((it) => !it.note).length;
       const first = items[1];
       return `
-      <article class="series-card long-card ${s.archived ? 'is-archived' : ''}">
+      <article class="series-card long-card ${s.assignee ? 'owner-' + s.assignee.toLowerCase() : ''} ${s.archived ? 'is-archived' : ''}">
         <header class="series-head">
           <div>
-            <span class="hand-kicker small-k">video lungo</span>
+            <span class="hand-kicker small-k">video lungo${s.assignee ? ' di ' + esc(s.assignee) : ''}</span>
             <h3>${esc(s.name)}</h3>
           </div>
           <div class="series-actions">
@@ -603,7 +615,7 @@
           </button>
           <span class="flow-arrow">→ ${s.after == null ? 3 : s.after} giorni →</span>
           <div class="flow-step flow-parts">
-            <small>Miniserie · ${s.episodes} episodi</small><b>dal ${esc(shortDate(first.date))}${s.partsTime ? ' · ' + esc(s.partsTime) : ''}</b><em>${s.assignee ? 'la cura ' + esc(s.assignee) : 'nessuna assegnata'}${s.every > 1 ? ` · ogni ${s.every} giorni` : ''}</em>
+            <small>Miniserie · ${s.episodes} episodi</small><b>dal ${esc(shortDate(first.date))}${s.partsTime ? ' · ' + esc(s.partsTime) : ''}</b><em>${s.assignee ? 'se ne occupa ' + esc(s.assignee) : 'nessuna assegnata'}${s.every > 1 ? ` · ogni ${s.every} giorni` : ''}</em>
           </div>
         </div>
         <div class="progress"><span style="width:${pct}%"></span></div>
@@ -829,8 +841,10 @@
     btn.disabled = true;
     setStatus('Salvataggio…', 'pending');
     try {
-      if (editing) await api('PUT', '/api/notes/' + encodeURIComponent(editing.id), body);
-      else await api('POST', '/api/notes', body);
+      if (editing) {
+        const r = await api('PUT', '/api/notes/' + encodeURIComponent(editing.id), body);
+        if (r.shifted) toast(`Salvata · slittati anche ${r.shifted === 1 ? '1 episodio' : r.shifted + ' episodi'} dopo, per mantenere il ritmo`, 5000);
+      } else await api('POST', '/api/notes', body);
       closeForm();
       await load(true);
     } catch (err) {
@@ -921,7 +935,7 @@
     if (longAg) {
       const s = series.find((x) => x.id === longAg.dataset.longAgenda);
       longAg.disabled = true;
-      syncLong(s, false).then((r) => { toast(`${r.created} note aggiunte in agenda`); return load(true); })
+      syncLong(s, null).then((r) => { toast(`${r.created} note aggiunte in agenda`); return load(true); })
         .catch((er) => setStatus('Non salvato', 'err', 'Non salvato: ' + er.message));
       return;
     }

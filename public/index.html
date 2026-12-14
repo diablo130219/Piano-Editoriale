@@ -114,7 +114,7 @@
           <label class="field"><span>Un episodio ogni (giorni)</span><input name="every" type="number" min="1" max="14" value="1"></label>
           <label class="field"><span>Ora degli episodi <span class="muted">(13:00)</span></span><input name="partsTime" type="time" value="13:00"></label>
           <fieldset class="field span-2">
-            <legend>Chi cura la miniserie</legend>
+            <legend>Di chi è (video lungo e la sua miniserie)</legend>
             <div class="segmented" id="longAssignee"></div>
           </fieldset>
           <label class="check span-2"><input type="checkbox" name="toAgenda" checked> Metti subito in agenda il video lungo e tutti gli episodi</label>
@@ -182,7 +182,7 @@
             <li><b>Il riepilogo</b>: uscite e video degli ultimi 7 giorni, cose da creare, idee aperte e quello che tocca a te.</li>
             <li><b>Le prossime pagine</b>: scorrendo in basso trovi i giorni divisi per settimana. Con “+ scrivi” aggiungi una nota a quel giorno.</li>
             <li><b>Giorni passati</b> mostra anche i giorni indietro; il menu dei giorni sceglie fin dove arrivare; <b>Oggi</b> ti riporta al giorno di oggi.</li>
-            <li><b>Spostare una nota</b>: dal computer trascinala su un altro giorno. Dal telefono aprila e cambia la data.</li>
+            <li><b>Spostare una nota</b>: dal computer trascinala su un altro giorno. Dal telefono aprila e cambia la data. Se è un episodio di una miniserie o di un video lungo, slittano anche gli episodi dopo.</li>
           </ul>
         </article>
 
@@ -209,11 +209,14 @@
           <h3><span>4</span> Video lunghi</h3>
           <p>Per il video lungo che esce alle 13:00 e la miniserie a puntate ricavata da quel video.</p>
           <ul>
-            <li>Scrivi titolo e giorno di uscita. Già impostati: video lungo alle <b>13:00</b>, <b>6 episodi</b> che partono <b>3 giorni dopo</b>, uno al giorno alle <b>13:00</b>, curati da <b>Giulia</b>. Tutto si può cambiare.</li>
+            <li>Scrivi titolo, giorno di uscita e <b>di chi è</b> (Monica o Giulia): per esempio lunedì il video lungo di Monica, mercoledì quello di Giulia. Ognuno ha la sua scheda, nel colore di chi se ne occupa.</li>
+            <li>Già impostati: video lungo alle <b>13:00</b>, <b>6 episodi</b> che partono <b>3 giorni dopo</b>, uno al giorno alle <b>13:00</b>. Tutto si può cambiare.</li>
             <li>Sotto il modulo vedi il percorso con le date prima di salvare.</li>
             <li>Con “Metti subito in agenda” entrano da sole la nota del video lungo e quelle di tutti gli episodi.</li>
             <li>Nella scheda: le caselle degli episodi diventano piene quando la nota dell'episodio è un'<b>Uscita</b>. Una casella vuota si tocca per crearne la nota.</li>
-            <li><b>Modifica</b>: se cambi il giorno di uscita, si spostano da sole anche le note non ancora uscite.</li>
+            <li><b>Gli episodi slittano insieme</b>: se in agenda qualcuno sposta un episodio (per esempio di un giorno), anche gli episodi dopo, non ancora usciti, si spostano degli stessi giorni. Così il ritmo di una puntata al giorno resta, qualunque sia il giorno della settimana. Gli episodi già usciti non si muovono.</li>
+            <li>Se si sposta il <b>video lungo</b>, slittano con lui tutti gli episodi non ancora usciti.</li>
+            <li><b>Modifica</b>: puoi cambiare giorno, orari, numero di episodi e di chi è. Le note non ancora uscite si aggiornano da sole e gli spostamenti fatti a mano restano.</li>
           </ul>
         </article>
 
@@ -224,6 +227,7 @@
             <li>Aggiungi la miniserie con nome e numero di episodi (di solito 7).</li>
             <li><b>Pianifica episodi</b>: scegli il primo giorno e crea tutti gli episodi in agenda, uno al giorno alle 21:00. Quelli che ci sono già vengono saltati.</li>
             <li>Le caselle e la barra mostrano quanti episodi sono usciti.</li>
+            <li>Anche qui, se sposti un episodio, quelli dopo non ancora usciti slittano degli stessi giorni.</li>
             <li><b>Dopo il finale</b>: quando c'è l'ultimo episodio, la scheda propone il video lungo derivato (alle 13:00, 4 giorni dopo il finale), lo Short di anticipazione 3 giorni prima e gli estratti. Li aggiungi con un tasto.</li>
             <li><b>Archivia</b> una miniserie finita per tenerla da parte; <b>✕</b> la elimina ma lascia le note in agenda.</li>
           </ul>

@@ -915,3 +915,13 @@ body.theme-giulia { --tile-a: #b84a73; --tile-b: #8e3657; --tile-line: #7a2c4a; 
 #resetGo:not(:disabled) { background: #c4302b; border-color: #c4302b; color: #fff; }
 #resetGo:disabled { opacity: .45; cursor: not-allowed; }
 @media (max-width: 1049px) { .reset-link { margin: 0 14px 10px; } }
+
+/* Video lungo colorato secondo chi se ne occupa */
+.long-card.owner-monica { border-top-color: var(--monica); }
+.long-card.owner-giulia { border-top-color: var(--giulia); }
+.long-card.owner-monica .flow-long { background: linear-gradient(160deg, #9c6230, #7e4c22); }
+.long-card.owner-giulia .flow-long { background: linear-gradient(160deg, #b84a73, #8e3657); }
+.long-card.owner-monica .hand-kicker { color: var(--monica); }
+.long-card.owner-giulia .hand-kicker { color: var(--giulia); }
+.long-card.owner-monica .flow-parts { border-color: var(--monica); }
+.long-card.owner-giulia .flow-parts { border-color: var(--giulia); }
