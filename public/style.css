@@ -933,3 +933,4 @@ body.theme-giulia { --tile-a: #b84a73; --tile-b: #8e3657; --tile-line: #7a2c4a; 
 .long-form.derived .only-direct { display: none; }
 .long-form:not(.derived) .only-derived { display: none; }
 .flow-source { border: 1.5px solid var(--idea); background: var(--idea-soft); }
+.lp-wait-line { width: 100%; font-size: 12.5px; font-weight: 600; color: var(--accent); }

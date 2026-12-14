@@ -138,7 +138,7 @@ function cleanSeries(input, base) {
     kind: src.kind === 'lungo' ? 'lungo' : 'miniserie',
     // per un video lungo: "miniserie" = episodi uniti di una miniserie delle 21 (niente episodi dopo),
     // "diretto" = storia completa che poi diventa una miniserie alle 13
-    origin: src.kind === 'lungo' ? (src.origin === 'diretto' ? 'diretto' : 'miniserie') : '',
+    origin: src.kind === 'lungo' ? (src.origin === 'diretto' || (!src.origin && !src.source) ? 'diretto' : 'miniserie') : '',
     source: clip(src.source, 60),
     longDate: src.longDate || '',
     longTime: src.longTime || '',
@@ -227,30 +227,59 @@ function cascade(state, before, after, editor) {
   return moved;
 }
 
-/* ---------- Una miniserie da video lungo alla volta ----------
-   Le miniserie nate dai video lunghi escono una dopo l'altra: la successiva parte solo
-   il giorno dopo l'ultimo episodio della precedente. Se serve, i suoi episodi non ancora
-   usciti slittano in avanti (mai indietro). Restituisce i nomi delle miniserie spostate. */
+/* ---------- Le 13:00: un solo video al giorno ----------
+   Per i video lunghi "diretti" (quelli che diventano miniserie):
+   - il video lungo resta nel giorno scelto; se a quell'ora c'è già un altro video, slitta al primo giorno libero;
+   - gli episodi partono solo dopo la fine della miniserie del video lungo precedente;
+   - se il giorno di un episodio è già occupato a quell'ora (per esempio dal video lungo del lunedì),
+     l'episodio slitta al giorno dopo e con lui tutti quelli che seguono.
+   Gli spostamenti sono solo in avanti e non toccano le note già uscite.
+   Restituisce i nomi dei video lunghi le cui note sono state spostate. */
 function reflowLong(state, editor) {
-  const longs = state.series.filter((x) => x.kind === 'lungo' && !x.archived)
+  const longs = state.series.filter((x) => x.kind === 'lungo' && x.origin === 'diretto' && !x.archived)
     .sort((a, b) => (a.longDate || '').localeCompare(b.longDate || '') || (a.createdAt || '').localeCompare(b.createdAt || ''));
-  const changed = [];
+  const changed = new Set();
   const now = new Date().toISOString();
+  const byId = new Map(state.notes.map((n) => [n.id, n]));
+  const move = (n, date, sr) => {
+    if (n.date === date) return;
+    const m = Object.assign({}, n, { date, updatedAt: now, updatedBy: editor || n.updatedBy });
+    byId.set(n.id, m);
+    changed.add(sr.name);
+  };
+  // occupato: c'è un altro video (non un'idea) allo stesso giorno e alla stessa ora, che non sia di questa serie
+  // le note dei video lunghi diretti non ancora sistemati non contano: verranno messe in coda dopo
+  const pending = new Set(longs.map((x) => x.id));
+  const busy = (date, time, sid) => Boolean(time) && Array.from(byId.values()).some((n) =>
+    n.date === date && n.time === time && n.series !== sid && !pending.has(n.series) && n.type !== 'idea' && !(n.type === 'creare' && n.done));
   let prevEnd = null;
   for (const sr of longs) {
-    const eps = state.notes.filter((n) => n.series === sr.id && n.episode).sort((a, b) => a.date.localeCompare(b.date));
-    if (!eps.length) continue;
-    const first = eps[0];
-    if (prevEnd && first.date <= prevEnd && !eps.some((n) => n.type === 'uscita')) {
-      const delta = daysBetween(first.date, addDaysIso(prevEnd, 1));
-      const ids = new Set(eps.map((n) => n.id));
-      state.notes = state.notes.map((n) => (ids.has(n.id) ? Object.assign({}, n, { date: addDaysIso(n.date, delta), updatedAt: now, updatedBy: editor || n.updatedBy }) : n));
-      changed.push(sr.name);
+    pending.delete(sr.id);
+    const mine = () => Array.from(byId.values()).filter((n) => n.series === sr.id);
+    const longNote = mine().find((n) => n.plan === 'lungo');
+    if (longNote && longNote.type !== 'uscita') {
+      let d = longNote.date;
+      while (busy(d, longNote.time, sr.id)) d = addDaysIso(d, 1);
+      move(longNote, d, sr);
+      if (sr.longDate !== d) state.series = state.series.map((x) => (x.id === sr.id ? Object.assign({}, x, { longDate: d, updatedAt: now }) : x));
     }
-    const end = state.notes.filter((n) => n.series === sr.id && n.episode).reduce((m, n) => (n.date > m ? n.date : m), '');
+    const eps = mine().filter((n) => n.episode).sort((a, b) => a.episode - b.episode || a.date.localeCompare(b.date));
+    let minDate = prevEnd ? addDaysIso(prevEnd, 1) : null;
+    const lnow = mine().find((n) => n.plan === 'lungo');
+    if (lnow && (!minDate || addDaysIso(lnow.date, 1) > minDate)) minDate = addDaysIso(lnow.date, 1);
+    for (const ep0 of eps) {
+      const ep = byId.get(ep0.id);
+      if (ep.type === 'uscita') { minDate = addDaysIso(ep.date, sr.every || 1); continue; }
+      let d = minDate && ep.date < minDate ? minDate : ep.date;
+      while (busy(d, ep.time, sr.id)) d = addDaysIso(d, 1);
+      move(ep, d, sr);
+      minDate = addDaysIso(d, sr.every || 1);
+    }
+    const end = mine().filter((n) => n.episode).reduce((m, n) => (n.date > m ? n.date : m), '');
     if (end && (!prevEnd || end > prevEnd)) prevEnd = end;
   }
-  return changed;
+  state.notes = state.notes.map((n) => byId.get(n.id) || n);
+  return Array.from(changed);
 }
 
 const COLLECTIONS = {

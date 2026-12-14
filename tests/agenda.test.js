@@ -156,6 +156,24 @@ const { app } = require('../server');
     r = await call('GET', '/api/data');
     assert.strictEqual(r.json.notes.find((n) => n.title === 'Secondo Ep. 1').date, '2027-02-09');
 
+    // le 13:00 di lunedì sono del video lungo di Monica: l'episodio di Giulia che cadrebbe lì slitta, e con lui i successivi
+    r = await call('POST', '/api/series', { kind: 'lungo', origin: 'miniserie', source: 'x', name: 'Lungo Monica', episodes: 7, longDate: '2027-03-08', editor: 'Monica' });
+    await call('POST', '/api/notes', { date: '2027-03-08', time: '13:00', type: 'creare', author: 'Monica', title: 'Video lungo Monica (lunedì)', plan: 'lungo' });
+    r = await call('POST', '/api/series', { kind: 'lungo', origin: 'diretto', name: 'Lungo Giulia', episodes: 3, longDate: '2027-03-04', editor: 'Giulia', assignee: 'Giulia' });
+    const gid = r.json.item.id;
+    r = await call('POST', '/api/notes/bulk', { notes: [
+      { date: '2027-03-04', time: '13:00', type: 'creare', author: 'Giulia', title: 'G lungo', series: gid, plan: 'lungo' },
+      { date: '2027-03-07', time: '13:00', type: 'creare', author: 'Giulia', title: 'G Ep. 1', series: gid, episode: 1 },
+      { date: '2027-03-08', time: '13:00', type: 'creare', author: 'Giulia', title: 'G Ep. 2', series: gid, episode: 2 },
+      { date: '2027-03-09', time: '13:00', type: 'creare', author: 'Giulia', title: 'G Ep. 3', series: gid, episode: 3 }
+    ] });
+    assert.deepStrictEqual(r.json.notes.map((n) => n.date), ['2027-03-04', '2027-03-07', '2027-03-09', '2027-03-10']);
+    // un video lungo messo in un giorno già occupato alle 13 slitta al primo giorno libero
+    r = await call('POST', '/api/series', { kind: 'lungo', origin: 'diretto', name: 'Lungo occupato', episodes: 1, longDate: '2027-03-08', editor: 'Giulia' });
+    const oid = r.json.item.id;
+    r = await call('POST', '/api/notes/bulk', { notes: [{ date: '2027-03-08', time: '13:00', type: 'creare', author: 'Giulia', title: 'O lungo', series: oid, plan: 'lungo' }] });
+    assert.strictEqual(r.json.notes[0].date, '2027-03-11');
+
     // azzera: serve la parola di conferma
     r = await call('POST', '/api/azzera', { conferma: 'no' });
     assert.strictEqual(r.status, 400);

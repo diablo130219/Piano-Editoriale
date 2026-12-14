@@ -378,18 +378,27 @@
   /* ---------- Miniserie ---------- */
   function seriesNotes(s) { return notes.filter((n) => n.series === s.id); }
 
+  /* Il primo lunedì dopo un giorno: il video lungo di Monica esce sempre il lunedì alle 13:00 */
+  function nextMonday(day) {
+    const wd = toDate(day).getDay(); // 0 domenica … 1 lunedì
+    return addDays(day, ((8 - wd) % 7) || 7);
+  }
+
+  /* Le 13:00 (o l'ora data) di quel giorno sono già prese da un altro video? */
+  function slotBusy(date, time, exceptSeries) {
+    return Boolean(time) && notes.some((n) => n.date === date && n.time === time && n.series !== exceptSeries &&
+      n.type !== 'idea' && !(n.type === 'creare' && n.done));
+  }
+
   /* Le date proposte dopo il finale */
   function afterFinalePlan(s) {
     const finale = sortNotes(seriesNotes(s).filter((n) => n.episode === s.episodes)).pop();
     if (!finale) return null;
-    const lungo = addDays(finale.date, AFTER.lungoDays);
+    const lungo = nextMonday(finale.date);
     const items = [
       { plan: 'teaser', date: addDays(lungo, -AFTER.teaserBefore), time: '', title: `Short di anticipazione – ${s.name}`, text: `Anticipa il video lungo del ${longDate(lungo)}` },
       { plan: 'lungo', date: lungo, time: AFTER.time, title: `Video lungo – ${s.name}`, text: 'Tutti gli episodi uniti (almeno 8 minuti per la monetizzazione)' }
     ];
-    for (let i = 1; i <= AFTER.extracts; i++) {
-      items.push({ plan: `estratto-${i}`, date: addDays(lungo, AFTER.extractsAfter + i - 1), time: AFTER.time, title: `${s.name} – estratto ${i}/${AFTER.extracts}`, text: '' });
-    }
     const existing = seriesNotes(s);
     items.forEach((it) => { const n = existing.find((m) => m.plan === it.plan); it.exists = Boolean(n); if (n) { it.date = n.date; it.time = n.time || ''; } });
     return { finale, items };
@@ -445,7 +454,7 @@
           <h4><span class="hand-kicker small-k">dopo il finale</span> del ${esc(shortDate(after.finale.date))}</h4>
           <ul>${after.items.map((it) => `<li class="${it.exists ? 'ok' : ''}"><span class="a-date">${esc(shortDate(it.date))}${it.time ? ' · ' + it.time : ''}</span> ${esc(it.title)} ${it.exists ? '<b>✓ in agenda</b>' : ''}</li>`).join('')}</ul>
           ${missing.length ? `<button type="button" class="ctrl primary" data-after-series="${esc(s.id)}">Aggiungi ${missing.length === after.items.length ? 'tutto' : 'quelli mancanti'} in agenda</button>` : '<p class="muted small">Tutto già in agenda. Puoi spostare le date trascinando le note.</p>'}
-        </div>` : `<p class="muted small after-hint">Quando in agenda c'è il finale (Ep. ${s.episodes}), qui compaiono le date per video lungo, Short di anticipazione ed estratti.</p>`}
+        </div>` : `<p class="muted small after-hint">Quando in agenda c'è il finale (Ep. ${s.episodes}), qui compaiono le date del video lungo (il lunedì dopo, alle 13:00) e dello Short di anticipazione.</p>`}
         ${extras.length ? `<div class="series-extra"><h4>Altre note della miniserie</h4>${extras.map((n) => `<button type="button" class="mini-note type-${esc(n.type)}" data-id="${esc(n.id)}">${esc(shortDate(n.date))} · ${esc(n.title || n.text.slice(0, 50))}</button>`).join('')}</div>` : ''}
       </article>`;
     }).join('');
@@ -455,7 +464,7 @@
   /* Il video lungo e gli episodi della sua miniserie, con le date calcolate */
   /* La miniserie da video lungo che viene prima di questa: finché non finisce, questa aspetta */
   function queueBefore(s) {
-    const prev = series.filter((x) => x.kind === 'lungo' && !x.archived && x.id !== s.id &&
+    const prev = series.filter((x) => x.kind === 'lungo' && !isDerived(x) && !x.archived && x.id !== s.id &&
       ((x.longDate || '') < s.longDate || (x.longDate === s.longDate && (x.createdAt || '') < (s.createdAt || '~'))));
     let best = null;
     for (const x of prev) {
@@ -473,7 +482,7 @@
     return first;
   }
 
-  function isDerived(s) { return s.kind === 'lungo' && s.origin !== 'diretto'; }
+  function isDerived(s) { return s.kind === 'lungo' && (s.origin ? s.origin !== 'diretto' : Boolean(s.source)); }
 
   function longItems(s) {
     const today = todayIso();
@@ -485,10 +494,17 @@
       longItem.note = notes.find((n) => n.series === home && n.plan === 'lungo') || null;
       return [longItem];
     }
-    const first = firstEpisodeDate(s);
+    // il video lungo diretto: se a quell'ora il giorno è occupato, slitta al primo giorno libero
+    while (slotBusy(longItem.date, longItem.time, s.id)) longItem.date = addDays(longItem.date, 1);
+    longItem.type = longItem.date <= today ? 'uscita' : 'creare';
+    let day = firstEpisodeDate(s);
+    if (day <= longItem.date) day = addDays(longItem.date, 1);
     const items = [longItem];
     for (let e = 1; e <= s.episodes; e++) {
-      items.push({ episode: e, date: addDays(first, (e - 1) * (s.every || 1)), time: s.partsTime || '', title: `${s.name} – Ep. ${e}`, type: 'creare', assignee: s.assignee || '' });
+      // ogni episodio salta i giorni in cui a quell'ora c'è già un altro video (per esempio il lunedì di Monica)
+      while (slotBusy(day, s.partsTime || '', s.id)) day = addDays(day, 1);
+      items.push({ episode: e, date: day, time: s.partsTime || '', title: `${s.name} – Ep. ${e}`, type: 'creare', assignee: s.assignee || '' });
+      day = addDays(day, s.every || 1);
     }
     const sn = seriesNotes(s);
     items.forEach((it) => { it.note = sn.find((n) => (it.plan ? n.plan === it.plan : n.episode === it.episode)) || null; });
@@ -500,7 +516,7 @@
     const src = series.find((x) => x.id === sourceId);
     if (!src) return '';
     const fin = sortNotes(seriesNotes(src).filter((n) => n.episode === src.episodes)).pop();
-    return fin ? addDays(fin.date, AFTER.lungoDays) : '';
+    return fin ? nextMonday(fin.date) : '';
   }
 
   /* Crea in agenda quello che manca. Con "old" (la scheda prima della modifica) sposta le note non ancora uscite
@@ -572,24 +588,30 @@
         <span class="lp-step">niente episodi dopo</span>`;
       return;
     }
-    let first = addDays(v.longDate, v.after);
     const editingS = longEditId ? series.find((x) => x.id === longEditId) : null;
-    const q = queueBefore(Object.assign({ id: longEditId || '_nuovo', createdAt: editingS ? editingS.createdAt : '~' }, v));
-    const waits = q && first <= q.end;
-    if (waits) first = addDays(q.end, 1);
-    const last = addDays(first, (v.episodes - 1) * v.every);
-    $('#longPreview').innerHTML = `<span class="lp-step lp-long">▶ <b>${esc(shortDate(v.longDate))}</b>${v.longTime ? ' ' + v.longTime : ''} · video lungo${v.assignee ? ` di ${esc(v.assignee)}` : ''}</span>
+    const fake = Object.assign({ id: longEditId || '_nuovo', createdAt: editingS ? editingS.createdAt : '~', kind: 'lungo', origin: 'diretto' }, v);
+    const q = queueBefore(fake);
+    const items = longItems(fake);
+    const L = items[0], first = items[1], last = items[items.length - 1];
+    const plainFirst = addDays(v.longDate, v.after);
+    const notes13 = [];
+    if (L.date !== v.longDate) notes13.push(`il ${shortDate(v.longDate)} alle ${v.longTime} è già occupato`);
+    if (q && plainFirst <= q.end) notes13.push(`aspetta la fine di «${q.name}» (${shortDate(q.end)})`);
+    const skipped = items.slice(1).some((it, k, arr) => k > 0 && Math.round((toDate(it.date) - toDate(arr[k - 1].date)) / 86400000) > (v.every || 1));
+    if (skipped) notes13.push('salta i giorni con le 13:00 già occupate');
+    $('#longPreview').innerHTML = `<span class="lp-step lp-long">▶ <b>${esc(shortDate(L.date))}</b>${v.longTime ? ' ' + v.longTime : ''} · video lungo${v.assignee ? ` di ${esc(v.assignee)}` : ''}</span>
       <span class="lp-arrow">→</span>
-      <span class="lp-step lp-parts">❖ <b>${esc(shortDate(first))}</b>${v.partsTime ? ' ' + v.partsTime : ''} · parte la miniserie${waits ? ` <i class="lp-wait">dopo la fine di «${esc(q.name)}» (${esc(shortDate(q.end))})</i>` : ''}</span>
+      <span class="lp-step lp-parts">❖ <b>${esc(shortDate(first ? first.date : plainFirst))}</b>${v.partsTime ? ' ' + v.partsTime : ''} · parte la miniserie</span>
       <span class="lp-arrow">→</span>
-      <span class="lp-step">finale Ep. ${v.episodes} · <b>${esc(shortDate(last))}</b></span>`;
+      <span class="lp-step">finale Ep. ${v.episodes} · <b>${esc(shortDate(last.date))}</b></span>
+      ${notes13.length ? `<span class="lp-wait-line">↻ ${esc(notes13.join(' · '))}</span>` : ''}`;
   }
 
   function resetLongForm() {
     const f = $('#longForm');
     f.reset();
     longEditId = '';
-    longAssignee = 'Giulia';
+    longAssignee = 'Monica';
     longOrigin = 'miniserie';
     f.longDate.value = todayIso();
     $('#longFormTitle').textContent = 'Nuovo video lungo';
@@ -797,7 +819,7 @@
     if (!after) return;
     const payload = after.items.filter((it) => !it.exists).map((it) => ({
       date: it.date, time: it.time, type: 'creare', author: me, editor: me,
-      title: it.title, text: it.text, series: s.id, plan: it.plan
+      title: it.title, text: it.text, series: s.id, plan: it.plan, assignee: it.plan === 'lungo' ? 'Monica' : ''
     }));
     if (!payload.length) return;
     try {
@@ -805,7 +827,7 @@
       // il video lungo derivato compare anche nella sezione Video lunghi
       const lungo = after.items.find((it) => it.plan === 'lungo');
       if (lungo && !lungo.exists && !series.some((x) => x.kind === 'lungo' && x.source === s.id)) {
-        await api('POST', '/api/series', { kind: 'lungo', origin: 'miniserie', source: s.id, name: s.name, episodes: s.episodes, longDate: lungo.date, longTime: lungo.time, assignee: '', editor: me, author: me });
+        await api('POST', '/api/series', { kind: 'lungo', origin: 'miniserie', source: s.id, name: s.name, episodes: s.episodes, longDate: lungo.date, longTime: lungo.time, assignee: 'Monica', editor: me, author: me });
       }
       toast(`${payload.length} note aggiunte in agenda`);
       await load(true);
@@ -1134,7 +1156,12 @@
     $('#longCancel').addEventListener('click', resetLongForm);
     $('#longOrigin').addEventListener('click', (e) => {
       const b = e.target.closest('[data-long-origin]');
-      if (b) { longOrigin = b.dataset.longOrigin; renderLongForm(); }
+      if (b) {
+        longOrigin = b.dataset.longOrigin;
+        // il video lungo dalla miniserie delle 21 è di Monica (lunedì 13:00), quello diretto di Giulia
+        if (!longEditId) longAssignee = longOrigin === 'miniserie' ? 'Monica' : 'Giulia';
+        renderLongForm();
+      }
     });
     $('#longSource').addEventListener('change', (e) => {
       // propone il giorno: 4 giorni dopo il finale della miniserie scelta
