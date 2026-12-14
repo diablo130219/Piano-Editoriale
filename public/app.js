@@ -446,7 +446,7 @@
           <div class="series-actions">
             <button type="button" class="ctrl" data-plan-series="${esc(s.id)}">Pianifica episodi</button>
             <button type="button" class="ctrl" data-archive-series="${esc(s.id)}">${s.archived ? 'Riattiva' : 'Archivia'}</button>
-            <button type="button" class="ctrl danger" data-delete-series="${esc(s.id)}" title="Elimina la miniserie (le note restano)">✕</button>
+            <button type="button" class="ctrl danger" data-delete-series="${esc(s.id)}" title="Elimina la miniserie e le sue note in agenda">✕</button>
           </div>
         </header>
         <div class="progress"><span style="width:${pct}%"></span></div>
@@ -688,7 +688,7 @@
           <div class="series-actions">
             <button type="button" class="ctrl" data-long-edit="${esc(s.id)}">Modifica</button>
             <button type="button" class="ctrl" data-archive-series="${esc(s.id)}">${s.archived ? 'Riattiva' : 'Archivia'}</button>
-            <button type="button" class="ctrl danger" data-delete-series="${esc(s.id)}" title="Elimina (le note restano in agenda)">✕</button>
+            <button type="button" class="ctrl danger" data-delete-series="${esc(s.id)}" title="Elimina il video lungo e le sue note in agenda">✕</button>
           </div>
         </header>
         <div class="long-flow">
@@ -733,7 +733,7 @@
           <div class="series-actions">
             <button type="button" class="ctrl" data-long-edit="${esc(s.id)}">Modifica</button>
             <button type="button" class="ctrl" data-archive-series="${esc(s.id)}">${s.archived ? 'Riattiva' : 'Archivia'}</button>
-            <button type="button" class="ctrl danger" data-delete-series="${esc(s.id)}" title="Elimina (le note restano in agenda)">✕</button>
+            <button type="button" class="ctrl danger" data-delete-series="${esc(s.id)}" title="Elimina il video lungo e le sue note in agenda">✕</button>
           </div>
         </header>
         <div class="long-flow">
@@ -1085,8 +1085,17 @@
     const del = e.target.closest('[data-delete-series]');
     if (del) {
       const s = series.find((x) => x.id === del.dataset.deleteSeries);
-      if (!confirm(`Eliminare ${s.kind === 'lungo' ? 'il video lungo' : 'la miniserie'} «${s.name}»? Le note restano in agenda, ma non saranno più collegate.`)) return;
-      api('DELETE', '/api/series/' + encodeURIComponent(s.id)).then(() => load(true)).catch((er) => setStatus('Non salvato', 'err', er.message));
+      // conta le note che spariranno dall'agenda insieme alla scheda
+      const linked = notes.filter((n) => n.series === s.id ||
+        (s.kind === 'lungo' && isDerived(s) && s.source && n.series === s.source && n.plan === 'lungo'));
+      const what = s.kind === 'lungo' ? 'il video lungo' : 'la miniserie';
+      const msg = linked.length
+        ? `Eliminare ${what} «${s.name}» e le sue ${linked.length === 1 ? 'nota' : linked.length + ' note'} in agenda?\n\nNon si può annullare.`
+        : `Eliminare ${what} «${s.name}»?`;
+      if (!confirm(msg)) return;
+      api('DELETE', '/api/series/' + encodeURIComponent(s.id) + '?conNote=1')
+        .then((r) => { toast(`Eliminato${r.removedNotes ? ` · tolte ${r.removedNotes} note dall'agenda` : ''}`); if (longEditId === s.id) resetLongForm(); return load(true); })
+        .catch((er) => setStatus('Non salvato', 'err', er.message));
       return;
     }
     const card = e.target.closest('[data-id]');

@@ -417,12 +417,25 @@ for (const [name, { clean, label }] of Object.entries(COLLECTIONS)) {
         const state = await readState();
         const old = state[name].find((n) => n.id === req.params.id);
         state[name] = state[name].filter((n) => n.id !== req.params.id);
-        // eliminando una miniserie, le sue note restano ma senza collegamento
-        if (name === 'series') state.notes = state.notes.map((n) => (n.series === req.params.id ? Object.assign({}, n, { series: '', episode: null }) : n));
+        let removedNotes = 0;
+        if (name === 'series' && old) {
+          // le note della miniserie o del video lungo: con ?conNote=1 si cancellano dall'agenda, altrimenti restano scollegate
+          const own = (n) => n.series === old.id ||
+            (old.kind === 'lungo' && old.origin === 'miniserie' && old.source && n.series === old.source && n.plan === 'lungo');
+          if (req.query.conNote === '1') {
+            const before = state.notes.length;
+            state.notes = state.notes.filter((n) => !own(n));
+            removedNotes = before - state.notes.length;
+          } else {
+            state.notes = state.notes.map((n) => (n.series === old.id ? Object.assign({}, n, { series: '', episode: null }) : n));
+          }
+          // un video lungo nato da questa miniserie resta, ma senza origine
+          state.series = state.series.map((x) => (x.source === old.id ? Object.assign({}, x, { source: '' }) : x));
+        }
         await writeState(state);
-        return { old, series: state.series };
+        return { old, series: state.series, removedNotes };
       });
-      res.json({ ok: true });
+      res.json({ ok: true, removedNotes: gone.removedNotes });
     } catch (err) { fail(res, err, `Errore nell'eliminare: ${label}`); }
   });
 }

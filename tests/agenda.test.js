@@ -174,6 +174,18 @@ const { app } = require('../server');
     r = await call('POST', '/api/notes/bulk', { notes: [{ date: '2027-03-08', time: '13:00', type: 'creare', author: 'Giulia', title: 'O lungo', series: oid, plan: 'lungo' }] });
     assert.strictEqual(r.json.notes[0].date, '2027-03-11');
 
+    // eliminando un video lungo con conNote=1 spariscono anche le sue note
+    r = await call('POST', '/api/series', { kind: 'lungo', origin: 'diretto', name: 'Sbagliato', episodes: 2, longDate: '2027-05-03', editor: 'Giulia' });
+    const sb = r.json.item.id;
+    await call('POST', '/api/notes/bulk', { notes: [
+      { date: '2027-05-03', time: '13:00', type: 'creare', author: 'Giulia', title: 'S lungo', series: sb, plan: 'lungo' },
+      { date: '2027-05-06', time: '13:00', type: 'creare', author: 'Giulia', title: 'S Ep. 1', series: sb, episode: 1 }
+    ] });
+    r = await call('DELETE', '/api/series/' + sb + '?conNote=1');
+    assert.strictEqual(r.json.removedNotes, 2);
+    r = await call('GET', '/api/data');
+    assert.ok(!r.json.notes.some((n) => n.title.startsWith('S ')));
+
     // azzera: serve la parola di conferma
     r = await call('POST', '/api/azzera', { conferma: 'no' });
     assert.strictEqual(r.status, 400);
