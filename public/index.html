@@ -109,13 +109,14 @@
           <legend>Da dove viene</legend>
           <div class="segmented origin-choice" id="longOrigin"></div>
         </fieldset>
-        <div class="long-grid">
+        <div class="long-grid long-grid-5">
           <label class="field span-2 only-derived"><span>Miniserie delle 21 da cui nasce</span><select name="source" id="longSource"></select></label>
           <label class="field span-2"><span>Titolo del video lungo</span><input name="name" maxlength="120" placeholder="Es. Le sette lettere di mia madre" required></label>
           <label class="field"><span>Esce il</span><input name="longDate" type="date" required></label>
           <label class="field"><span>Alle</span><input name="longTime" type="time" value="13:00"></label>
           <label class="field only-direct"><span>Episodi della miniserie</span><input name="episodes" type="number" min="1" max="30" value="6" required></label>
-          <label class="field only-direct"><span>Parte dopo (giorni)</span><input name="after" type="number" min="0" max="30" value="3"></label>
+          <label class="field only-direct"><span>Primo episodio il</span><input name="firstDate" type="date"></label>
+          <label class="field only-direct"><span>cioè dopo (giorni)</span><input name="after" type="number" min="0" max="60" value="3"></label>
           <label class="field only-direct"><span>Un episodio ogni (giorni)</span><input name="every" type="number" min="1" max="14" value="1"></label>
           <label class="field only-direct"><span>Ora degli episodi <span class="muted">(13:00)</span></span><input name="partsTime" type="time" value="13:00"></label>
           <fieldset class="field span-2">
@@ -221,7 +222,9 @@
           <p>Per i video lunghi diretti:</p>
           <ul>
             <li>Scrivi titolo, giorno di uscita e <b>di chi è</b> (Monica o Giulia): per esempio lunedì il video lungo di Monica, mercoledì quello di Giulia. Ognuno ha la sua scheda, nel colore di chi se ne occupa.</li>
-            <li>Già impostati: video lungo alle <b>13:00</b>, <b>6 episodi</b> che partono <b>3 giorni dopo</b>, uno al giorno alle <b>13:00</b>. Tutto si può cambiare.</li>
+            <li>Scegli il giorno del video lungo e il giorno del <b>primo episodio</b> (oppure quanti giorni dopo). Già impostati: video lungo alle <b>13:00</b>, <b>6 episodi</b>, uno al giorno alle <b>13:00</b>. Tutto si può cambiare.</li>
+            <li>Il video lungo resta <b>sempre</b> nel giorno che scegli. Sono gli episodi a saltare i giorni con le 13:00 già occupate.</li>
+            <li>Se il video lungo l'avevi già scritto a mano in agenda (stesso giorno, alle 13:00), l'agenda usa quella nota e non ne crea un'altra.</li>
             <li>Sotto il modulo vedi il percorso con le date prima di salvare.</li>
             <li>Con “Metti subito in agenda” entrano da sole la nota del video lungo e quelle di tutti gli episodi.</li>
             <li>Nella scheda: le caselle degli episodi diventano piene quando la nota dell'episodio è un'<b>Uscita</b>. Una casella vuota si tocca per crearne la nota.</li>

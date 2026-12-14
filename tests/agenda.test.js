@@ -168,11 +168,11 @@ const { app } = require('../server');
       { date: '2027-03-09', time: '13:00', type: 'creare', author: 'Giulia', title: 'G Ep. 3', series: gid, episode: 3 }
     ] });
     assert.deepStrictEqual(r.json.notes.map((n) => n.date), ['2027-03-04', '2027-03-07', '2027-03-09', '2027-03-10']);
-    // un video lungo messo in un giorno già occupato alle 13 slitta al primo giorno libero
+    // il video lungo resta nel giorno scelto anche se a quell'ora c'è già qualcosa
     r = await call('POST', '/api/series', { kind: 'lungo', origin: 'diretto', name: 'Lungo occupato', episodes: 1, longDate: '2027-03-08', editor: 'Giulia' });
     const oid = r.json.item.id;
     r = await call('POST', '/api/notes/bulk', { notes: [{ date: '2027-03-08', time: '13:00', type: 'creare', author: 'Giulia', title: 'O lungo', series: oid, plan: 'lungo' }] });
-    assert.strictEqual(r.json.notes[0].date, '2027-03-11');
+    assert.strictEqual(r.json.notes[0].date, '2027-03-08');
 
     // eliminando un video lungo con conNote=1 spariscono anche le sue note
     r = await call('POST', '/api/series', { kind: 'lungo', origin: 'diretto', name: 'Sbagliato', episodes: 2, longDate: '2027-05-03', editor: 'Giulia' });

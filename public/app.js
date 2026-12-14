@@ -497,9 +497,8 @@
       return [longItem];
     }
     // il video lungo diretto: se a quell'ora il giorno è occupato, slitta al primo giorno libero
-    longItem.skipped = [];
-    for (let o; (o = slotOccupant(longItem.date, longItem.time, s.id)); longItem.date = addDays(longItem.date, 1)) longItem.skipped.push({ date: longItem.date, note: o });
-    longItem.type = longItem.date <= today ? 'uscita' : 'creare';
+    // il video lungo resta sempre nel giorno scelto: segnala solo se a quell'ora c'è già qualcosa
+    longItem.conflict = slotOccupant(longItem.date, longItem.time, s.id);
     let day = firstEpisodeDate(s);
     if (day <= longItem.date) day = addDays(longItem.date, 1);
     const items = [longItem];
@@ -525,8 +524,31 @@
 
   /* Crea in agenda quello che manca. Con "old" (la scheda prima della modifica) sposta le note non ancora uscite
      delle stesse differenze: così restano anche gli slittamenti fatti a mano in agenda. */
+  /* Una nota già in agenda nel giorno e all'ora del video lungo, non collegata a niente:
+     è il video lungo scritto a mano prima (per esempio prima di creare la scheda) e va usata quella */
+  function existingLongNote(s, it) {
+    return notes.find((n) => n.date === it.date && (!it.time || n.time === it.time) && !n.series && !n.episode &&
+      n.type !== 'idea') || null;
+  }
+  const AUTO_LONG_TEXT = /^(Da qui nasce la miniserie|Gli episodi della miniserie uniti)/;
+
   async function syncLong(s, old) {
     const items = longItems(s);
+    // il video lungo c'è già in agenda (scritto a mano): lo collego invece di crearne un altro
+    const L = items[0];
+    const mine = L && L.plan ? existingLongNote(s, L) : null;
+    let linked = 0;
+    if (mine) {
+      const link = { editor: me, soloQuesta: true, series: L.series || s.id, plan: 'lungo', assignee: L.assignee };
+      if (!mine.title) link.title = L.title;
+      await api('PUT', '/api/notes/' + encodeURIComponent(mine.id), link);
+      // se avevo già creato io una nota del video lungo (in un altro giorno), quella di troppo sparisce
+      if (L.note && L.note.id !== mine.id && AUTO_LONG_TEXT.test(L.note.text || '')) {
+        await api('DELETE', '/api/notes/' + encodeURIComponent(L.note.id));
+      }
+      linked = 1;
+      L.note = Object.assign({}, mine, { series: link.series, plan: 'lungo' });
+    }
     const missing = items.filter((it) => !it.note).map((it) => ({
       date: it.date, time: it.time, type: it.type, author: me, editor: me, title: it.title,
       series: it.series || s.id, episode: it.episode || null, plan: it.plan || '', assignee: it.assignee,
@@ -554,7 +576,7 @@
         }
       }
     }
-    return { created: missing.length, moved, queued: bulk.queued || [] };
+    return { created: missing.length, moved, linked, queued: bulk.queued || [] };
   }
 
   function longFormValues() {
@@ -597,13 +619,16 @@
     const notes13 = [];
     if (q && plainFirst <= q.end) notes13.push(`la miniserie aspetta la fine di «${q.name}» (${shortDate(q.end)})`);
     items.forEach((it) => (it.skipped || []).forEach((sk) => {
-      notes13.push(`${shortDate(sk.date)} alle ${it.time} c'è già «${sk.note.title || sk.note.text.slice(0, 40)}» (${sk.note.author}): ${it.plan ? 'il video lungo' : 'l\'Ep. ' + it.episode} passa al giorno dopo`);
+      notes13.push(`${shortDate(sk.date)} alle ${it.time} c'è già «${sk.note.title || sk.note.text.slice(0, 40)}» (${sk.note.author}): l'Ep. ${it.episode} passa al giorno dopo`);
     }));
     $('#longPreview').innerHTML = `<span class="lp-step lp-long">▶ <b>${esc(shortDate(L.date))}</b>${v.longTime ? ' ' + v.longTime : ''} · video lungo${v.assignee ? ` di ${esc(v.assignee)}` : ''}</span>
       <span class="lp-arrow">→</span>
       <span class="lp-step lp-parts">❖ <b>${esc(shortDate(first ? first.date : plainFirst))}</b>${v.partsTime ? ' ' + v.partsTime : ''} · parte la miniserie</span>
       <span class="lp-arrow">→</span>
       <span class="lp-step">finale Ep. ${v.episodes} · <b>${esc(shortDate(last.date))}</b></span>
+      ${L.conflict ? (!L.conflict.series && !L.conflict.episode && L.conflict.type !== 'idea'
+        ? `<span class="lp-linked">✓ ${esc(shortDate(L.date))} alle ${esc(L.time)} c'è già «${esc(L.conflict.title || L.conflict.text.slice(0, 40))}»: la uso come questo video lungo, senza crearne un'altra</span>`
+        : `<span class="lp-conflict">⚠️ ${esc(shortDate(L.date))} alle ${esc(L.time)} c'è già «${esc(L.conflict.title || L.conflict.text.slice(0, 40))}» (${esc(L.conflict.author)}): il video lungo resta comunque in quel giorno</span>`) : ''}
       ${notes13.length ? `<ul class="lp-wait-list">${notes13.map((t) => `<li>↻ ${esc(t)}</li>`).join('')}</ul>` : ''}`;
   }
 
@@ -614,6 +639,7 @@
     longAssignee = 'Monica';
     longOrigin = 'miniserie';
     f.longDate.value = todayIso();
+    f.firstDate.value = addDays(f.longDate.value, 3);
     $('#longFormTitle').textContent = 'Nuovo video lungo';
     $('#longSubmit').textContent = '+ Aggiungi video lungo';
     $('#longCancel').hidden = true;
@@ -628,6 +654,7 @@
     longEditId = id;
     f.name.value = s.name; f.longDate.value = s.longDate; f.longTime.value = s.longTime || '';
     f.episodes.value = s.episodes; f.after.value = s.after == null ? 3 : s.after; f.every.value = s.every || 1;
+    f.firstDate.value = addDays(s.longDate, s.after == null ? 3 : s.after);
     f.partsTime.value = s.partsTime || ''; longAssignee = s.assignee || '';
     longOrigin = s.origin === 'diretto' ? 'diretto' : 'miniserie';
     renderLongForm();
@@ -662,6 +689,7 @@
         const r = await syncLong(s, old);
         if (r.created) msg += ` · ${r.created} note in agenda`;
         if (r.moved) msg += ` · ${r.moved} spostate`;
+        if (r.linked) msg += ' · collegato il video lungo che era già in agenda';
         msg += queuedMsg(r.queued);
         await load(true);
       }
@@ -1163,6 +1191,17 @@
       if (b) { longAssignee = b.dataset.longWho; renderLongForm(); }
     });
     $('#longCancel').addEventListener('click', resetLongForm);
+    const lf = $('#longForm');
+    const syncFirst = () => { if (lf.longDate.value) lf.firstDate.value = addDays(lf.longDate.value, Number(lf.after.value) || 0); };
+    lf.longDate.addEventListener('input', syncFirst);
+    lf.after.addEventListener('input', syncFirst);
+    lf.firstDate.addEventListener('input', () => {
+      if (!lf.longDate.value || !lf.firstDate.value) return;
+      const d = Math.round((toDate(lf.firstDate.value) - toDate(lf.longDate.value)) / 86400000);
+      lf.after.value = Math.max(0, d);
+      if (d < 0) lf.firstDate.value = lf.longDate.value;
+      renderLongForm();
+    });
     $('#longOrigin').addEventListener('click', (e) => {
       const b = e.target.closest('[data-long-origin]');
       if (b) {

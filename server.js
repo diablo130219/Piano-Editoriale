@@ -229,7 +229,7 @@ function cascade(state, before, after, editor) {
 
 /* ---------- Le 13:00: un solo video al giorno ----------
    Per i video lunghi "diretti" (quelli che diventano miniserie):
-   - il video lungo resta nel giorno scelto; se a quell'ora c'è già un altro video, slitta al primo giorno libero;
+   - il video lungo resta sempre nel giorno scelto (non slitta mai da solo);
    - gli episodi partono solo dopo la fine della miniserie del video lungo precedente;
    - se il giorno di un episodio è già occupato a quell'ora (per esempio dal video lungo del lunedì),
      l'episodio slitta al giorno dopo e con lui tutti quelli che seguono.
@@ -256,13 +256,6 @@ function reflowLong(state, editor) {
   for (const sr of longs) {
     pending.delete(sr.id);
     const mine = () => Array.from(byId.values()).filter((n) => n.series === sr.id);
-    const longNote = mine().find((n) => n.plan === 'lungo');
-    if (longNote && longNote.type !== 'uscita') {
-      let d = longNote.date;
-      while (busy(d, longNote.time, sr.id)) d = addDaysIso(d, 1);
-      move(longNote, d, sr);
-      if (sr.longDate !== d) state.series = state.series.map((x) => (x.id === sr.id ? Object.assign({}, x, { longDate: d, updatedAt: now }) : x));
-    }
     const eps = mine().filter((n) => n.episode).sort((a, b) => a.episode - b.episode || a.date.localeCompare(b.date));
     let minDate = prevEnd ? addDaysIso(prevEnd, 1) : null;
     const lnow = mine().find((n) => n.plan === 'lungo');
