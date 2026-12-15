@@ -164,6 +164,18 @@ const { app } = require('../server');
     assert.deepStrictEqual(await dates(p2), ['1:02-06', '2:02-07', '3:02-08']);
     await call('DELETE', '/api/series/' + p2 + '?conNote=1');
 
+    // la coda va per giorno del primo episodio: un video lungo uscito prima ma con gli episodi dopo non passa davanti
+    r = await call('POST', '/api/series', { kind: 'lungo', origin: 'diretto', name: 'Neve', episodes: 7, longDate: '2027-04-18', after: 2, partsTime: '21:00', editor: 'Giulia' });
+    const nv = r.json.item.id;
+    await call('POST', '/api/notes/bulk', { notes: [1, 2, 3, 4, 5, 6, 7].map((k) => ({ date: '2027-04-20', time: '21:00', type: 'creare', author: 'Giulia', title: 'N' + k, series: nv, episode: k })) });
+    r = await call('POST', '/api/series', { kind: 'lungo', origin: 'diretto', name: 'Ultimo', episodes: 6, longDate: '2027-04-16', after: 11, partsTime: '21:00', editor: 'Giulia' });
+    const ul = r.json.item.id;
+    await call('POST', '/api/notes/bulk', { notes: [1, 2, 3, 4, 5, 6].map((k) => ({ date: '2027-04-27', time: '21:00', type: 'creare', author: 'Giulia', title: 'U' + k, series: ul, episode: k })) });
+    assert.deepStrictEqual(await dates(nv), ['1:04-20', '2:04-21', '3:04-22', '4:04-23', '5:04-24', '6:04-25', '7:04-26']);
+    assert.deepStrictEqual(await dates(ul), ['1:04-27', '2:04-28', '3:04-29', '4:04-30', '5:05-01', '6:05-02']);
+    await call('DELETE', '/api/series/' + nv + '?conNote=1');
+    await call('DELETE', '/api/series/' + ul + '?conNote=1');
+
     // il giorno di un altro video lungo è occupato: l'episodio salta al giorno dopo (una sola uscita alle 13)
     r = await call('POST', '/api/series', { kind: 'lungo', origin: 'diretto', name: 'A', episodes: 3, longDate: '2027-02-15', after: 1, editor: 'Giulia' });
     const qa = r.json.item.id;

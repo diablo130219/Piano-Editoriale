@@ -4,7 +4,7 @@
    Regole:
    - il video lungo resta sempre nel giorno della sua scheda;
    - il primo episodio è "X giorni dopo" il video lungo, ma mai prima della fine della miniserie
-     del video lungo precedente (una miniserie alla volta);
+     che deve partire prima (una miniserie alla volta, in fila per giorno del primo episodio);
    - poi un episodio ogni N giorni; ogni episodio salta i giorni in cui a quell'ora c'è già un altro video
      (compreso il giorno di un altro video lungo, che non si sposta mai);
    - se qualcuno sposta a mano un episodio, la scheda ricorda lo spostamento ("pausa" prima di quell'episodio)
@@ -29,9 +29,16 @@
   function isDirect(s) {
     return s && s.kind === 'lungo' && !s.archived && (s.origin ? s.origin === 'diretto' : !s.source);
   }
+  /* L'ordine della coda è quello del primo episodio voluto (video lungo + "X giorni dopo"),
+     non quello del video lungo: una miniserie che deve partire prima ha la precedenza,
+     anche se il suo video lungo esce dopo quello dell'altra. */
+  function wantedStart(s) {
+    return s.longDate ? addDays(s.longDate, s.after == null ? 3 : s.after) : '';
+  }
   function sortedDirect(series) {
     return series.filter(isDirect).sort((a, b) =>
-      (a.longDate || '').localeCompare(b.longDate || '') || (a.createdAt || '').localeCompare(b.createdAt || ''));
+      wantedStart(a).localeCompare(wantedStart(b)) || (a.longDate || '').localeCompare(b.longDate || '') ||
+      (a.createdAt || '').localeCompare(b.createdAt || ''));
   }
 
   /* state: { notes, series }. Restituisce:
