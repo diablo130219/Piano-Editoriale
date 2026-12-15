@@ -153,7 +153,7 @@
           <div class="rule rule-13">
             <span class="rule-time">13:00</span>
             <b>Video lunghi</b>
-            <p><b>Lunedì</b>: il video lungo di Monica, nato dalla miniserie delle 21 (episodi uniti).<br><b>Gli altri giorni</b>: il video lungo di Giulia (diretto) e poi la sua miniserie, un episodio al giorno.<br>Il giorno è libero: se le 13:00 sono già occupate, il video slitta al primo giorno libero e gli episodi dopo slittano con lui.</p>
+            <p><b>Lunedì</b>: il video lungo di Monica, nato dalla miniserie delle 21 (episodi uniti).<br><b>Gli altri giorni</b>: il video lungo di Giulia (diretto) e poi la sua miniserie, un episodio al giorno.<br>Il giorno è libero e il video lungo resta sempre lì; se un episodio cade su un giorno con le 13:00 già occupate, passa al primo giorno libero e quelli dopo slittano con lui.</p>
           </div>
           <div class="rule rule-1830">
             <span class="rule-time">18:30</span>
@@ -217,7 +217,7 @@
           <ul>
             <li><b>Dalla miniserie delle 21</b> (di Monica): gli episodi di una miniserie inedita uniti in un unico video. Scegli la miniserie da cui nasce: l'agenda propone <b>il lunedì dopo il finale, alle 13:00</b>. <b>Non ha episodi dopo</b>.</li>
             <li><b>Diretto → diventa miniserie</b> (di Giulia): una storia completa con giorno a scelta, poi divisa in episodi che escono alle 13:00, uno al giorno.</li>
-            <li><b>Le 13:00 sono una sola al giorno</b>: se il giorno scelto per il video lungo di Giulia o per un suo episodio è già occupato (per esempio il lunedì di Monica), slitta al primo giorno libero, e gli episodi dopo slittano con lui. Il modulo te lo mostra prima di salvare.</li>
+            <li><b>Le 13:00 sono una sola al giorno</b>: il video lungo resta sempre nel giorno scelto (se a quell'ora c'è già qualcosa, il modulo ti avvisa). Un episodio che cadrebbe su un giorno già occupato (per esempio il lunedì di Monica o il giorno di un altro video lungo) passa al primo giorno libero, e gli episodi dopo slittano con lui. Il modulo ti mostra prima di salvare tutte le date, anche quelle delle altre miniserie che si spostano.</li>
           </ul>
           <p>Per i video lunghi diretti:</p>
           <ul>
@@ -228,11 +228,12 @@
             <li>Sotto il modulo vedi il percorso con le date prima di salvare.</li>
             <li>Con “Metti subito in agenda” entrano da sole la nota del video lungo e quelle di tutti gli episodi.</li>
             <li>Nella scheda: le caselle degli episodi diventano piene quando la nota dell'episodio è un'<b>Uscita</b>. Una casella vuota si tocca per crearne la nota.</li>
-            <li><b>Gli episodi slittano insieme</b>: se in agenda qualcuno sposta un episodio (per esempio di un giorno), anche gli episodi dopo, non ancora usciti, si spostano degli stessi giorni. Così il ritmo di una puntata al giorno resta, qualunque sia il giorno della settimana. Gli episodi già usciti non si muovono.</li>
+            <li><b>Gli episodi slittano insieme</b>: se in agenda qualcuno sposta un episodio (per esempio di un giorno), anche gli episodi dopo, non ancora usciti, si spostano degli stessi giorni. Così il ritmo di una puntata al giorno resta, qualunque sia il giorno della settimana. Gli episodi già usciti (segnati come “Uscita”) non si muovono mai.</li>
             <li>Se si sposta il <b>video lungo</b>, slittano con lui tutti gli episodi non ancora usciti.</li>
             <li><b>Una miniserie alla volta</b>: si finisce sempre prima la miniserie del video lungo precedente. Quella del video lungo successivo parte per forza il giorno dopo l'ultimo episodio della precedente, anche se è di un'altra persona. Se la precedente slitta, la successiva slitta con lei.</li>
-            <li><b>Modifica</b>: puoi cambiare giorno, orari, numero di episodi e di chi è. Le date degli episodi non ancora usciti si ricalcolano da capo secondo il modulo.</li>
-            <li><b>✕</b> elimina il video lungo insieme alle sue note in agenda (video lungo ed episodi). Chiede conferma.</li>
+            <li><b>Modifica</b>: puoi cambiare giorno, “Primo episodio il”, ritmo, orari, numero di episodi e di chi è. Se cambi giorno o ritmo, le date degli episodi non ancora usciti si ricalcolano da capo secondo il modulo (gli spostamenti fatti a mano si azzerano). Se metti meno episodi, quelli in più spariscono dall'agenda.</li>
+            <li><b>Eliminare un episodio</b>: aprilo in agenda e premi Elimina. Il suo giorno resta libero, gli altri episodi non si muovono e “Modifica” non lo ricrea. Per rimetterlo, in “Modifica” spunta “Rimetti in agenda anche le note che mancano”, oppure usa il pulsante “Metti in agenda i mancanti” sulla scheda.</li>
+            <li><b>✕</b> elimina il video lungo insieme alle sue note in agenda (video lungo ed episodi). Chiede conferma. Le miniserie che erano in coda dopo di lui tornano alle loro date.</li>
           </ul>
         </article>
 
@@ -389,6 +390,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
+  <script src="/planner.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

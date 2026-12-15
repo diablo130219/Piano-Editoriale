@@ -51,7 +51,7 @@
   let planSeriesId = '';
   let longAssignee = 'Giulia'; // chi cura la miniserie di un video lungo
   let longEditId = '';         // video lungo in modifica
-  let longOrigin = 'miniserie'; // 'miniserie' = nato da una miniserie delle 21, 'diretto' = diventa miniserie
+  let longOrigin = (() => { try { return localStorage.getItem('agenda-tipo-lungo') === 'diretto' ? 'diretto' : 'miniserie'; } catch (e) { return 'miniserie'; } })(); // 'miniserie' = nato da una miniserie delle 21, 'diretto' = diventa miniserie
   const view = { showPast: false, daysAhead: 60 };
   try { Object.assign(view, JSON.parse(localStorage.getItem(VIEW_KEY)) || {}); } catch (e) { /* ignora */ }
 
@@ -463,30 +463,22 @@
   }
 
   /* ---------- Video lunghi ---------- */
-  /* Il video lungo e gli episodi della sua miniserie, con le date calcolate */
-  /* La miniserie da video lungo che viene prima di questa: finché non finisce, questa aspetta */
-  function queueBefore(s) {
-    const prev = series.filter((x) => x.kind === 'lungo' && !isDerived(x) && !x.archived && x.id !== s.id &&
-      ((x.longDate || '') < s.longDate || (x.longDate === s.longDate && (x.createdAt || '') < (s.createdAt || '~'))));
-    let best = null;
-    for (const x of prev) {
-      const end = notes.filter((n) => n.series === x.id && n.episode).reduce((m, n) => (n.date > m ? n.date : m), '');
-      if (end && (!best || end > best.end)) best = { end, name: x.name };
-    }
-    return best;
-  }
-
-  /* Giorno del primo episodio: X giorni dopo il video lungo, ma mai prima della fine della miniserie precedente */
-  function firstEpisodeDate(s) {
-    let first = addDays(s.longDate, s.after == null ? 3 : s.after);
-    const q = queueBefore(s);
-    if (q && first <= q.end) first = addDays(q.end, 1);
-    return first;
-  }
-
   function isDerived(s) { return s.kind === 'lungo' && (s.origin ? s.origin !== 'diretto' : Boolean(s.source)); }
 
-  function longItems(s) {
+  /* Le date dei video lunghi diretti le calcola planner.js: è lo stesso calcolo che fa il server.
+     "extra" è una scheda in prova (quella del modulo, non ancora salvata) che prende il posto di quella vera. */
+  function planWith(extra) {
+    const list = extra ? series.filter((x) => x.id !== extra.id).concat(extra) : series;
+    let all = notes;
+    // la scheda del modulo non ha ancora la nota del video lungo: la conto come se ci fosse già
+    if (extra && !extra.archived && !isDerived(extra) && !notes.some((n) => n.series === extra.id && n.plan === 'lungo')) {
+      all = notes.concat({ id: '_lungo_' + extra.id, series: extra.id, plan: 'lungo', date: extra.longDate, time: extra.longTime || '', type: 'creare', title: '', text: '' });
+    }
+    return window.Planner.plan({ notes: all, series: list });
+  }
+
+  /* Il video lungo e gli episodi della sua miniserie, con le date calcolate */
+  function longItems(s, planned) {
     const today = todayIso();
     const longItem = { plan: 'lungo', date: s.longDate, time: s.longTime || '', title: `Video lungo – ${s.name}`, type: s.longDate <= today ? 'uscita' : 'creare', assignee: s.assignee || '' };
     if (isDerived(s)) {
@@ -496,19 +488,16 @@
       longItem.note = notes.find((n) => n.series === home && n.plan === 'lungo') || null;
       return [longItem];
     }
-    // il video lungo diretto: se a quell'ora il giorno è occupato, slitta al primo giorno libero
+    const P = planned || planWith(s.archived ? null : s);
+    const slot = P.slots[s.id] || { eps: [] };
+    longItem.date = slot.long || s.longDate;
     // il video lungo resta sempre nel giorno scelto: segnala solo se a quell'ora c'è già qualcosa
-    longItem.conflict = slotOccupant(longItem.date, longItem.time, s.id);
-    let day = firstEpisodeDate(s);
-    if (day <= longItem.date) day = addDays(longItem.date, 1);
+    // (contando gli episodi delle altre miniserie nel giorno in cui finiranno, non dove sono adesso)
+    longItem.conflict = longItem.time ? notes.find((n) => n.series !== s.id && n.time === longItem.time && n.type !== 'idea' &&
+      !(n.type === 'creare' && n.done) && (P.dates[n.id] !== undefined ? P.dates[n.id] : n.date) === longItem.date) || null : null;
     const items = [longItem];
-    for (let e = 1; e <= s.episodes; e++) {
-      // ogni episodio salta i giorni in cui a quell'ora c'è già un altro video (per esempio il lunedì di Monica)
-      const skipped = [];
-      for (let o; (o = slotOccupant(day, s.partsTime || '', s.id)); day = addDays(day, 1)) skipped.push({ date: day, note: o });
-      items.push({ episode: e, date: day, time: s.partsTime || '', title: `${s.name} – Ep. ${e}`, type: 'creare', assignee: s.assignee || '', skipped });
-      day = addDays(day, s.every || 1);
-    }
+    slot.eps.forEach((ep) => items.push({ episode: ep.episode, date: ep.date, time: ep.time || s.partsTime || '', title: `${s.name} – Ep. ${ep.episode}`, type: 'creare', assignee: s.assignee || '', skipped: ep.skipped || [] }));
+    items.waitedFor = slot.waitedFor || null;
     const sn = seriesNotes(s);
     items.forEach((it) => { it.note = sn.find((n) => (it.plan ? n.plan === it.plan : n.episode === it.episode)) || null; });
     return items;
@@ -522,61 +511,38 @@
     return fin ? nextMonday(fin.date) : '';
   }
 
-  /* Crea in agenda quello che manca. Con "old" (la scheda prima della modifica) sposta le note non ancora uscite
-     delle stesse differenze: così restano anche gli slittamenti fatti a mano in agenda. */
   /* Una nota già in agenda nel giorno e all'ora del video lungo, non collegata a niente:
      è il video lungo scritto a mano prima (per esempio prima di creare la scheda) e va usata quella */
   function existingLongNote(s, it) {
     return notes.find((n) => n.date === it.date && (!it.time || n.time === it.time) && !n.series && !n.episode &&
       n.type !== 'idea') || null;
   }
-  const AUTO_LONG_TEXT = /^(Da qui nasce la miniserie|Gli episodi della miniserie uniti)/;
 
-  async function syncLong(s, old) {
+  /* Collega il video lungo scritto a mano e, solo se richiesto, mette in agenda le note che mancano.
+     Le date le calcola il server: qui non si sposta niente. */
+  async function syncLong(s, createMissing) {
     const items = longItems(s);
-    // il video lungo c'è già in agenda (scritto a mano): lo collego invece di crearne un altro
     const L = items[0];
-    const mine = L && L.plan ? existingLongNote(s, L) : null;
     let linked = 0;
+    const mine = L && L.plan && !L.note ? existingLongNote(s, L) : null;
     if (mine) {
-      const link = { editor: me, soloQuesta: true, series: L.series || s.id, plan: 'lungo', assignee: L.assignee };
-      if (!mine.title) link.title = L.title;
-      await api('PUT', '/api/notes/' + encodeURIComponent(mine.id), link);
-      // se avevo già creato io una nota del video lungo (in un altro giorno), quella di troppo sparisce
-      if (L.note && L.note.id !== mine.id && AUTO_LONG_TEXT.test(L.note.text || '')) {
-        await api('DELETE', '/api/notes/' + encodeURIComponent(L.note.id));
-      }
+      await api('PUT', '/api/notes/' + encodeURIComponent(mine.id), { editor: me, soloQuesta: true, series: L.series || s.id, plan: 'lungo', assignee: L.assignee });
       linked = 1;
-      L.note = Object.assign({}, mine, { series: link.series, plan: 'lungo' });
+      L.note = mine;
     }
-    const missing = items.filter((it) => !it.note).map((it) => ({
-      date: it.date, time: it.time, type: it.type, author: me, editor: me, title: it.title,
-      series: it.series || s.id, episode: it.episode || null, plan: it.plan || '', assignee: it.assignee,
-      text: it.plan ? (isDerived(s) ? 'Gli episodi della miniserie uniti in un unico video' : `Da qui nasce la miniserie in ${s.episodes} episodi`) : ''
-    }));
-    const bulk = missing.length ? await api('POST', '/api/notes/bulk', { notes: missing }) : {};
-    let moved = 0;
-    if (old) {
-      for (const it of items) {
-        const n = it.note;
-        if (!n) continue;
-        // il video lungo segue sempre la sua data; gli episodi già usciti restano dove sono
-        if (!it.plan && n.type === 'uscita') continue;
-        const patch = {};
-        // con "Modifica" valgono le impostazioni del modulo: le date si ricalcolano da capo
-        const newDate = it.date;
-        if (n.date !== newDate) patch.date = newDate;
-        if ((n.time || '') !== it.time) patch.time = it.time;
-        if (it.plan && patch.date && n.type !== it.type) patch.type = it.type;
-        if ((n.assignee || '') !== it.assignee) patch.assignee = it.assignee;
-        if (Object.keys(patch).length) {
-          // soloQuesta: qui sposto io ogni nota, il server non deve far slittare le altre
-          await api('PUT', '/api/notes/' + encodeURIComponent(n.id), Object.assign({ editor: me, soloQuesta: true }, patch));
-          moved++;
-        }
+    let created = 0, queued = [];
+    if (createMissing) {
+      const missing = items.filter((it) => !it.note).map((it) => ({
+        date: it.date, time: it.time, type: it.type, author: me, editor: me, title: it.title,
+        series: it.series || s.id, episode: it.episode || null, plan: it.plan || '', assignee: it.assignee,
+        text: it.plan ? (isDerived(s) ? 'Gli episodi della miniserie uniti in un unico video' : `Da qui nasce la miniserie in ${s.episodes} episodi`) : ''
+      }));
+      if (missing.length) {
+        const bulk = await api('POST', '/api/notes/bulk', { notes: missing });
+        created = missing.length; queued = bulk.queued || [];
       }
     }
-    return { created: missing.length, moved, linked, queued: bulk.queued || [] };
+    return { created, linked, queued };
   }
 
   function longFormValues() {
@@ -598,7 +564,9 @@
     const inedite = series.filter((x) => x.kind !== 'lungo' && (!x.archived || x.id === cur));
     srcSel.innerHTML = '<option value="">— scegli la miniserie —</option>' + inedite.map((x) => `<option value="${esc(x.id)}">${esc(x.name)} (${x.episodes} ep.)</option>`).join('');
     srcSel.value = cur;
-    $('#toAgendaLabel').textContent = longOrigin === 'miniserie' ? 'Metti subito in agenda il video lungo' : 'Metti subito in agenda il video lungo e tutti gli episodi';
+    $('#toAgendaLabel').textContent = longEditId
+      ? 'Rimetti in agenda anche le note che mancano (per esempio quelle eliminate)'
+      : longOrigin === 'miniserie' ? 'Metti subito in agenda il video lungo' : 'Metti subito in agenda il video lungo e tutti gli episodi';
     $('#longAssignee').innerHTML = [''].concat(AUTHORS).map((p) =>
       `<button type="button" class="seg ${p ? 'a-' + p.toLowerCase() : 'on-all'} ${p === longAssignee ? 'on' : ''}" data-long-who="${p}">${p || 'Nessuna'}</button>`).join('');
     const v = longFormValues();
@@ -611,24 +579,30 @@
       return;
     }
     const editingS = longEditId ? series.find((x) => x.id === longEditId) : null;
-    const fake = Object.assign({ id: longEditId || '_nuovo', createdAt: editingS ? editingS.createdAt : '~', kind: 'lungo', origin: 'diretto' }, v);
-    const q = queueBefore(fake);
-    const items = longItems(fake);
+    // la scheda come sarà dopo il salvataggio (con "Modifica" di data o ritmo gli spostamenti a mano si azzerano)
+    const fake = Object.assign({}, editingS || {}, { id: longEditId || '_nuovo', createdAt: editingS ? editingS.createdAt : '~', origin: 'diretto', archived: false }, v);
+    if (!editingS || editingS.longDate !== v.longDate || Number(editingS.after) !== v.after || Number(editingS.every || 1) !== v.every) fake.pauses = {};
+    const P = planWith(fake);
+    const items = longItems(fake, P);
     const L = items[0], first = items[1], last = items[items.length - 1];
-    const plainFirst = addDays(v.longDate, v.after);
     const notes13 = [];
-    if (q && plainFirst <= q.end) notes13.push(`la miniserie aspetta la fine di «${q.name}» (${shortDate(q.end)})`);
+    // cosa si sposta delle altre miniserie salvando questa scheda
+    notes.filter((n) => n.series !== fake.id && P.dates[n.id] && P.dates[n.id] !== n.date).slice(0, 4).forEach((n) => {
+      notes13.push(`«${n.title || 'nota'}» passa da ${shortDate(n.date)} a ${shortDate(P.dates[n.id])}`);
+    });
+    if (items.waitedFor) notes13.push(`la miniserie aspetta la fine di «${items.waitedFor.name}» (${shortDate(items.waitedFor.end)})`);
     items.forEach((it) => (it.skipped || []).forEach((sk) => {
       notes13.push(`${shortDate(sk.date)} alle ${it.time} c'è già «${sk.note.title || sk.note.text.slice(0, 40)}» (${sk.note.author}): l'Ep. ${it.episode} passa al giorno dopo`);
     }));
+    const c = L.conflict && (!L.note || L.conflict.id !== L.note.id) ? L.conflict : null;
     $('#longPreview').innerHTML = `<span class="lp-step lp-long">▶ <b>${esc(shortDate(L.date))}</b>${v.longTime ? ' ' + v.longTime : ''} · video lungo${v.assignee ? ` di ${esc(v.assignee)}` : ''}</span>
       <span class="lp-arrow">→</span>
-      <span class="lp-step lp-parts">❖ <b>${esc(shortDate(first ? first.date : plainFirst))}</b>${v.partsTime ? ' ' + v.partsTime : ''} · parte la miniserie</span>
+      <span class="lp-step lp-parts">❖ <b>${esc(shortDate(first ? first.date : addDays(v.longDate, v.after)))}</b>${v.partsTime ? ' ' + v.partsTime : ''} · parte la miniserie</span>
       <span class="lp-arrow">→</span>
       <span class="lp-step">finale Ep. ${v.episodes} · <b>${esc(shortDate(last.date))}</b></span>
-      ${L.conflict ? (!L.conflict.series && !L.conflict.episode && L.conflict.type !== 'idea'
-        ? `<span class="lp-linked">✓ ${esc(shortDate(L.date))} alle ${esc(L.time)} c'è già «${esc(L.conflict.title || L.conflict.text.slice(0, 40))}»: la uso come questo video lungo, senza crearne un'altra</span>`
-        : `<span class="lp-conflict">⚠️ ${esc(shortDate(L.date))} alle ${esc(L.time)} c'è già «${esc(L.conflict.title || L.conflict.text.slice(0, 40))}» (${esc(L.conflict.author)}): il video lungo resta comunque in quel giorno</span>`) : ''}
+      ${c ? (!c.series && !c.episode && c.type !== 'idea'
+        ? `<span class="lp-linked">✓ ${esc(shortDate(L.date))} alle ${esc(L.time)} c'è già «${esc(c.title || c.text.slice(0, 40))}»: la uso come questo video lungo, senza crearne un'altra</span>`
+        : `<span class="lp-conflict">⚠️ ${esc(shortDate(L.date))} alle ${esc(L.time)} c'è già «${esc(c.title || c.text.slice(0, 40))}» (${esc(c.author)}): il video lungo resta comunque in quel giorno</span>`) : ''}
       ${notes13.length ? `<ul class="lp-wait-list">${notes13.map((t) => `<li>↻ ${esc(t)}</li>`).join('')}</ul>` : ''}`;
   }
 
@@ -636,8 +610,8 @@
     const f = $('#longForm');
     f.reset();
     longEditId = '';
-    longAssignee = 'Monica';
-    longOrigin = 'miniserie';
+    // resta il tipo scelto l'ultima volta (diretto = di solito Giulia, dalla miniserie = Monica)
+    longAssignee = longOrigin === 'diretto' ? 'Giulia' : 'Monica';
     f.longDate.value = todayIso();
     f.firstDate.value = addDays(f.longDate.value, 3);
     $('#longFormTitle').textContent = 'Nuovo video lungo';
@@ -659,7 +633,7 @@
     longOrigin = s.origin === 'diretto' ? 'diretto' : 'miniserie';
     renderLongForm();
     f.source.value = s.source || '';
-    f.toAgenda.checked = true;
+    f.toAgenda.checked = false;
     $('#longFormTitle').textContent = `Modifica «${s.name}»`;
     $('#longSubmit').textContent = 'Salva e aggiorna l\'agenda';
     $('#longCancel').hidden = false;
@@ -678,21 +652,20 @@
     const btn = $('#longSubmit');
     btn.disabled = true;
     try {
-      const old = longEditId ? Object.assign({}, series.find((x) => x.id === longEditId)) : null;
-      const json = longEditId
+      const editing = Boolean(longEditId);
+      const json = editing
         ? await api('PUT', '/api/series/' + encodeURIComponent(longEditId), v)
         : await api('POST', '/api/series', v);
       await load(true);
-      let msg = longEditId ? 'Video lungo aggiornato' : 'Video lungo aggiunto';
-      if (toAgenda) {
-        const s = series.find((x) => x.id === json.item.id) || json.item;
-        const r = await syncLong(s, old);
-        if (r.created) msg += ` · ${r.created} note in agenda`;
-        if (r.moved) msg += ` · ${r.moved} spostate`;
-        if (r.linked) msg += ' · collegato il video lungo che era già in agenda';
-        msg += queuedMsg(r.queued);
-        await load(true);
-      }
+      let msg = editing ? 'Video lungo aggiornato' : 'Video lungo aggiunto';
+      if (json.removed) msg += ` · ${json.removed} episodi in più tolti dall'agenda`;
+      if (json.shifted) msg += ` · ${json.shifted === 1 ? '1 nota spostata' : json.shifted + ' note spostate'}`;
+      const s = series.find((x) => x.id === json.item.id) || json.item;
+      const r = await syncLong(s, toAgenda);
+      if (r.created) msg += ` · ${r.created} note in agenda`;
+      if (r.linked) msg += ' · collegato il video lungo che era già in agenda';
+      msg += queuedMsg((json.queued || []).concat(r.queued).filter((x, k, arr) => x !== s.name && arr.indexOf(x) === k));
+      await load(true);
       toast(msg);
       resetLongForm();
     } catch (er) {
@@ -770,13 +743,13 @@
           </button>
           <span class="flow-arrow">→ ${(() => { const d = Math.round((toDate(first.note ? first.note.date : first.date) - toDate(s.longDate)) / 86400000); return d === 1 ? '1 giorno' : d + ' giorni'; })()} →</span>
           <div class="flow-step flow-parts">
-            <small>Miniserie · ${s.episodes} episodi${(() => { const q = queueBefore(s); const fe = seriesNotes(s).filter((n) => n.episode).reduce((m, n) => (!m || n.date < m ? n.date : m), ''); return q && fe && fe === addDays(q.end, 1) ? ` · in coda dopo «${esc(q.name)}»` : ''; })()}</small><b>dal ${esc(shortDate(first.note ? first.note.date : first.date))}${s.partsTime ? ' · ' + esc(s.partsTime) : ''}</b><em>${s.assignee ? 'se ne occupa ' + esc(s.assignee) : 'nessuna assegnata'}${s.every > 1 ? ` · ogni ${s.every} giorni` : ''}</em>
+            <small>Miniserie · ${s.episodes} episodi${items.waitedFor ? ` · in coda dopo «${esc(items.waitedFor.name)}»` : ''}</small><b>dal ${esc(shortDate(first.note ? first.note.date : first.date))}${s.partsTime ? ' · ' + esc(s.partsTime) : ''}</b><em>${s.assignee ? 'se ne occupa ' + esc(s.assignee) : 'nessuna assegnata'}${s.every > 1 ? ` · ogni ${s.every} giorni` : ''}</em>
           </div>
         </div>
         <div class="progress"><span style="width:${pct}%"></span></div>
         <p class="muted small">${published} episodi su ${s.episodes} pubblicati</p>
         <div class="eps">${eps.join('')}</div>
-        ${missing ? `<button type="button" class="ctrl primary" data-long-agenda="${esc(s.id)}">Metti in agenda ${missing === items.length ? 'tutto' : `i ${missing} mancanti`}</button>` : '<p class="muted small">Tutto in agenda. Se cambi la data con “Modifica”, le note non ancora uscite si spostano da sole.</p>'}
+        ${missing ? `<button type="button" class="ctrl primary" data-long-agenda="${esc(s.id)}">Metti in agenda ${missing === items.length ? 'tutto' : `i ${missing} mancanti`}</button>` : '<p class="muted small">Tutto in agenda. Se cambi la data con “Modifica” o sposti una nota, le altre non ancora uscite si spostano da sole.</p>'}
       </article>`;
     }).join('');
   }
@@ -1096,7 +1069,7 @@
     if (longAg) {
       const s = series.find((x) => x.id === longAg.dataset.longAgenda);
       longAg.disabled = true;
-      syncLong(s, null).then((r) => { toast(`${r.created} note aggiunte in agenda`); return load(true); })
+      syncLong(s, true).then((r) => { toast(`${r.created} note aggiunte in agenda`); return load(true); })
         .catch((er) => setStatus('Non salvato', 'err', 'Non salvato: ' + er.message));
       return;
     }
@@ -1206,6 +1179,7 @@
       const b = e.target.closest('[data-long-origin]');
       if (b) {
         longOrigin = b.dataset.longOrigin;
+        try { localStorage.setItem('agenda-tipo-lungo', longOrigin); } catch (e) { /* niente */ }
         // il video lungo dalla miniserie delle 21 è di Monica (lunedì 13:00), quello diretto di Giulia
         if (!longEditId) longAssignee = longOrigin === 'miniserie' ? 'Monica' : 'Giulia';
         renderLongForm();

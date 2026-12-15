@@ -107,54 +107,75 @@ const { app } = require('../server');
     const dump = await ex.json();
     assert.ok(Array.isArray(dump.notes) && Array.isArray(dump.bank) && Array.isArray(dump.series));
 
-    // episodi che slittano: sposto l'Ep. 2 di un giorno, slittano 3 e 4 ma non l'1 né quelli già usciti
-    r = await call('POST', '/api/series', { kind: 'lungo', name: 'Slitta', episodes: 4, longDate: '2027-01-02', longTime: '13:00', after: 3, partsTime: '13:00', editor: 'Monica' });
+    // ---- video lungo diretto: date calcolate dalla scheda ----
+    const dates = async (sid) => (await call('GET', '/api/data')).json.notes.filter((n) => n.series === sid)
+      .sort((a, b) => (a.episode || 0) - (b.episode || 0)).map((n) => (n.episode ? n.episode : 'L') + ':' + n.date.slice(5));
+    r = await call('POST', '/api/series', { kind: 'lungo', origin: 'diretto', name: 'Slitta', episodes: 4, longDate: '2027-01-02', longTime: '13:00', after: 3, partsTime: '13:00', editor: 'Monica' });
     const lid = r.json.item.id;
-    const parts = [
-      { date: '2027-01-02', time: '13:00', type: 'uscita', author: 'Monica', title: 'Video lungo', series: lid, plan: 'lungo' },
-      { date: '2027-01-05', time: '13:00', type: 'creare', author: 'Monica', title: 'Ep. 1', series: lid, episode: 1 },
-      { date: '2027-01-06', time: '13:00', type: 'creare', author: 'Monica', title: 'Ep. 2', series: lid, episode: 2 },
-      { date: '2027-01-07', time: '13:00', type: 'uscita', author: 'Monica', title: 'Ep. 3', series: lid, episode: 3 },
-      { date: '2027-01-08', time: '13:00', type: 'creare', author: 'Monica', title: 'Ep. 4', series: lid, episode: 4 }
-    ];
-    r = await call('POST', '/api/notes/bulk', { notes: parts });
-    const byTitle = (list, t) => list.find((n) => n.series === lid && n.title === t);
-    const ep2 = byTitle(r.json.notes, 'Ep. 2');
-    r = await call('PUT', '/api/notes/' + ep2.id, { date: '2027-01-07', editor: 'Giulia' });
-    assert.strictEqual(r.json.shifted, 1); // solo l'Ep. 4 (l'Ep. 3 è già uscito)
+    // anche se le note arrivano con date sbagliate, finiscono dove dice la scheda
+    r = await call('POST', '/api/notes/bulk', { notes: [
+      { date: '2027-01-02', time: '13:00', type: 'creare', author: 'Monica', title: 'S lungo', series: lid, plan: 'lungo' },
+      { date: '2027-01-20', time: '13:00', type: 'creare', author: 'Monica', title: 'S Ep. 1', series: lid, episode: 1 },
+      { date: '2027-01-20', time: '13:00', type: 'creare', author: 'Monica', title: 'S Ep. 2', series: lid, episode: 2 },
+      { date: '2027-01-20', time: '13:00', type: 'creare', author: 'Monica', title: 'S Ep. 3', series: lid, episode: 3 },
+      { date: '2027-01-20', time: '13:00', type: 'creare', author: 'Monica', title: 'S Ep. 4', series: lid, episode: 4 }
+    ] });
+    assert.deepStrictEqual(await dates(lid), ['L:01-02', '1:01-05', '2:01-06', '3:01-07', '4:01-08']);
+    const idOf = async (t) => (await call('GET', '/api/data')).json.notes.find((n) => n.title === t).id;
+    // sposto a mano l'Ep. 2 di un giorno: slittano anche il 3 e il 4
+    r = await call('PUT', '/api/notes/' + await idOf('S Ep. 2'), { date: '2027-01-07', editor: 'Giulia' });
+    assert.strictEqual(r.json.shifted, 2);
+    assert.deepStrictEqual(await dates(lid), ['L:01-02', '1:01-05', '2:01-07', '3:01-08', '4:01-09']);
+    // elimino l'Ep. 3: gli altri restano dove sono e non viene ricreato
+    await call('DELETE', '/api/notes/' + await idOf('S Ep. 3') + '?da=Monica');
+    assert.deepStrictEqual(await dates(lid), ['L:01-02', '1:01-05', '2:01-07', '4:01-09']);
+    // sposto il video lungo di 2 giorni: la miniserie lo segue (e lo spostamento dell'Ep. 2 resta)
+    r = await call('PUT', '/api/notes/' + await idOf('S lungo'), { date: '2027-01-04', editor: 'Monica' });
+    assert.deepStrictEqual(await dates(lid), ['L:01-04', '1:01-07', '2:01-09', '4:01-11']);
     r = await call('GET', '/api/data');
-    assert.strictEqual(byTitle(r.json.notes, 'Ep. 1').date, '2027-01-05');
-    assert.strictEqual(byTitle(r.json.notes, 'Ep. 3').date, '2027-01-07');
-    assert.strictEqual(byTitle(r.json.notes, 'Ep. 4').date, '2027-01-09');
-    // sposto il video lungo di 2 giorni: slittano tutti gli episodi non usciti e la scheda si aggiorna
-    const lng = byTitle(r.json.notes, 'Video lungo');
-    r = await call('PUT', '/api/notes/' + lng.id, { date: '2027-01-04', editor: 'Monica' });
-    assert.strictEqual(r.json.shifted, 3);
-    r = await call('GET', '/api/data');
-    assert.strictEqual(byTitle(r.json.notes, 'Ep. 1').date, '2027-01-07');
     assert.strictEqual(r.json.series.find((x) => x.id === lid).longDate, '2027-01-04');
-    // con soloQuesta si sposta solo quella nota
-    const e1 = byTitle(r.json.notes, 'Ep. 1');
-    r = await call('PUT', '/api/notes/' + e1.id, { date: '2027-01-08', soloQuesta: true });
+    // "Modifica": valgono le impostazioni del modulo (primo episodio 4 giorni dopo), gli spostamenti a mano si azzerano
+    r = await call('PUT', '/api/series/' + lid, { after: 4, editor: 'Monica' });
+    assert.deepStrictEqual(await dates(lid), ['L:01-04', '1:01-08', '2:01-09', '4:01-11']);
+    // "Modifica" con meno episodi: quelli in più spariscono dall'agenda
+    r = await call('PUT', '/api/series/' + lid, { episodes: 2, editor: 'Monica' });
+    assert.deepStrictEqual(await dates(lid), ['L:01-04', '1:01-08', '2:01-09']);
+    // modificare il titolo di un episodio non sposta niente
+    r = await call('PUT', '/api/notes/' + await idOf('S Ep. 1'), { title: 'S Ep. 1', text: 'ok', editor: 'Monica' });
     assert.strictEqual(r.json.shifted, 0);
+    await call('DELETE', '/api/series/' + lid + '?conNote=1');
 
     // due video lunghi: la miniserie del secondo parte solo dopo l'ultimo episodio del primo
-    r = await call('POST', '/api/series', { kind: 'lungo', name: 'Primo', episodes: 3, longDate: '2027-02-01', editor: 'Monica', assignee: 'Monica' });
+    r = await call('POST', '/api/series', { kind: 'lungo', origin: 'diretto', name: 'Primo', episodes: 3, longDate: '2027-02-01', editor: 'Monica', assignee: 'Monica' });
     const p1 = r.json.item.id;
-    r = await call('POST', '/api/series', { kind: 'lungo', name: 'Secondo', episodes: 3, longDate: '2027-02-03', editor: 'Giulia', assignee: 'Giulia' });
+    r = await call('POST', '/api/series', { kind: 'lungo', origin: 'diretto', name: 'Secondo', episodes: 3, longDate: '2027-02-03', editor: 'Giulia', assignee: 'Giulia' });
     const p2 = r.json.item.id;
-    const mk = (sid, name, d0) => [0, 1, 2].map((k) => ({ date: `2027-02-0${d0 + k}`, time: '13:00', type: 'creare', author: 'Monica', title: `${name} Ep. ${k + 1}`, series: sid, episode: k + 1 }));
-    await call('POST', '/api/notes/bulk', { notes: mk(p1, 'Primo', 4) });     // 4, 5, 6 febbraio
-    r = await call('POST', '/api/notes/bulk', { notes: mk(p2, 'Secondo', 6) }); // 6, 7, 8 → deve partire il 7
+    const mk = (sid, name) => [1, 2, 3].map((k) => ({ date: '2027-02-01', time: '13:00', type: 'creare', author: 'Monica', title: `${name} Ep. ${k}`, series: sid, episode: k }));
+    await call('POST', '/api/notes/bulk', { notes: mk(p1, 'Primo') });   // 4, 5, 6 febbraio
+    r = await call('POST', '/api/notes/bulk', { notes: mk(p2, 'Secondo') }); // da sola partirebbe il 6 → deve partire il 7
     assert.deepStrictEqual(r.json.queued, ['Secondo']);
-    assert.deepStrictEqual(r.json.notes.map((n) => n.date), ['2027-02-07', '2027-02-08', '2027-02-09']);
+    assert.deepStrictEqual(await dates(p1), ['1:02-04', '2:02-05', '3:02-06']);
+    assert.deepStrictEqual(await dates(p2), ['1:02-07', '2:02-08', '3:02-09']);
     // il primo slitta di un giorno: il secondo va avanti con lui
-    r = await call('GET', '/api/data');
-    const p1e3 = r.json.notes.find((n) => n.title === 'Primo Ep. 3');
-    r = await call('PUT', '/api/notes/' + p1e3.id, { date: '2027-02-08' });
-    assert.deepStrictEqual(r.json.queued, ['Secondo']);
-    r = await call('GET', '/api/data');
-    assert.strictEqual(r.json.notes.find((n) => n.title === 'Secondo Ep. 1').date, '2027-02-09');
+    r = await call('PUT', '/api/notes/' + await idOf('Primo Ep. 3'), { date: '2027-02-08' });
+    assert.deepStrictEqual(await dates(p2), ['1:02-09', '2:02-10', '3:02-11']);
+    // elimino il primo: il secondo torna alle sue date (non si accumula niente)
+    await call('DELETE', '/api/series/' + p1 + '?conNote=1');
+    assert.deepStrictEqual(await dates(p2), ['1:02-06', '2:02-07', '3:02-08']);
+    await call('DELETE', '/api/series/' + p2 + '?conNote=1');
+
+    // il giorno di un altro video lungo è occupato: l'episodio salta al giorno dopo (una sola uscita alle 13)
+    r = await call('POST', '/api/series', { kind: 'lungo', origin: 'diretto', name: 'A', episodes: 3, longDate: '2027-02-15', after: 1, editor: 'Giulia' });
+    const qa = r.json.item.id;
+    r = await call('POST', '/api/series', { kind: 'lungo', origin: 'diretto', name: 'B', episodes: 1, longDate: '2027-02-17', after: 5, editor: 'Giulia' });
+    const qb = r.json.item.id;
+    await call('POST', '/api/notes/bulk', { notes: [1, 2, 3].map((k) => ({ date: '2027-02-16', time: '13:00', type: 'creare', author: 'Giulia', title: 'A' + k, series: qa, episode: k })) });
+    await call('POST', '/api/notes/bulk', { notes: [{ date: '2027-02-17', time: '13:00', type: 'creare', author: 'Giulia', title: 'B lungo', series: qb, plan: 'lungo' }] });
+    assert.deepStrictEqual(await dates(qa), ['1:02-16', '2:02-18', '3:02-19']);
+    assert.deepStrictEqual(await dates(qb), ['L:02-17']);
+    await call('DELETE', '/api/series/' + qa + '?conNote=1');
+    await call('DELETE', '/api/series/' + qb + '?conNote=1');
+    assert.strictEqual((await call('GET', '/api/data')).json.notes.filter((n) => [qa, qb].includes(n.series)).length, 0);
 
     // le 13:00 di lunedì sono del video lungo di Monica: l'episodio di Giulia che cadrebbe lì slitta, e con lui i successivi
     r = await call('POST', '/api/series', { kind: 'lungo', origin: 'miniserie', source: 'x', name: 'Lungo Monica', episodes: 7, longDate: '2027-03-08', editor: 'Monica' });
