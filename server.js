@@ -16,8 +16,21 @@ const DONE_TYPES = ['idea', 'creare']; // si possono spuntare come fatte
 const STAGES = ['idea', 'testo', 'voce', 'montaggio', 'programmato', 'pubblicato']; // fasi della bacheca
 const BANK_KINDS = ['titolo', 'frase'];
 
+/* Ogni chiamata a Supabase ha un tempo massimo: se Supabase non risponde, la richiesta finisce con un errore
+   invece di restare appesa per sempre (e bloccare in coda tutte le modifiche dopo). */
+const DB_TIMEOUT_MS = Number(process.env.DB_TIMEOUT_MS) || 10000;
+function fetchWithTimeout(url, opts) {
+  const o = Object.assign({}, opts);
+  const t = AbortSignal.timeout(DB_TIMEOUT_MS);
+  o.signal = o.signal && AbortSignal.any ? AbortSignal.any([o.signal, t]) : t;
+  return fetch(url, o);
+}
+
 const supabase = SUPABASE_URL && SUPABASE_KEY
-  ? createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } })
+  ? createClient(SUPABASE_URL, SUPABASE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: fetchWithTimeout }
+    })
   : null;
 
 if (!supabase) {
@@ -38,6 +51,9 @@ function describe(err) {
   }
   if (/invalid api key|jwt|unauthorized|401/i.test(msg)) {
     return 'Chiave non valida: ricopia SUPABASE_SERVICE_ROLE_KEY da Supabase (Project Settings → API Keys).';
+  }
+  if (/abort|timeout|timed out/i.test(msg) || (err && (err.name === 'TimeoutError' || err.name === 'AbortError'))) {
+    return 'Supabase non ha risposto in tempo: riprova tra poco (se capita spesso, controlla che il progetto Supabase non sia in pausa).';
   }
   if (/fetch failed|ENOTFOUND|getaddrinfo|invalid url/i.test(msg)) {
     return 'Indirizzo Supabase non raggiungibile: controlla SUPABASE_URL (https://xxxx.supabase.co, senza / finale).';
@@ -324,13 +340,20 @@ const app = express();
 app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-app.get('/healthz', async (req, res) => {
+/* Controllo di Render: risponde subito, senza toccare il database.
+   Prima qui c'era una scrittura su Supabase: se Supabase rallentava, Render credeva il server morto,
+   lo riavviava e intanto la pagina riceveva l'errore 502. */
+app.get('/healthz', (req, res) => res.json({ ok: true, database: Boolean(supabase) }));
+
+/* Controllo del database da aprire a mano (o da un servizio tipo cron-job.org per tenere sveglio Supabase) */
+app.get('/api/stato-db', async (req, res) => {
   if (!supabase) return res.json({ ok: true, database: false, problema: 'Variabili SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY mancanti su Render' });
-  // una piccola scrittura di prova: verifica la chiave e tiene sveglio anche Supabase
-  const { error } = await supabase
-    .from(TABLE)
-    .upsert({ id: '_controllo', data: { controllo: true }, updated_at: new Date().toISOString() }, { onConflict: 'id' });
-  res.json({ ok: true, database: !error, problema: error ? describe(error) : null });
+  try {
+    const { error } = await supabase.from(TABLE).select('id').eq('id', AGENDA_ID).maybeSingle();
+    res.json({ ok: !error, database: !error, problema: error ? describe(error) : null });
+  } catch (err) {
+    res.json({ ok: false, database: false, problema: describe(err) });
+  }
 });
 
 app.get('/api/config', (req, res) => res.json({ authors: AUTHORS, types: TYPES, stages: STAGES }));
@@ -475,10 +498,18 @@ for (const [name, { clean, label }] of Object.entries(COLLECTIONS)) {
 
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
+/* Un errore imprevisto viene scritto nei log ma non spegne il server (un server spento = 502) */
+process.on('unhandledRejection', (err) => console.error('Errore non gestito:', err));
+process.on('uncaughtException', (err) => console.error('Eccezione non gestita:', err));
+
 if (require.main === module) {
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`Agenda attiva sulla porta ${PORT}`);
   });
+  // Render tiene aperte le connessioni più a lungo dei 5 secondi di Node: se Node le chiude per primo,
+  // la richiesta che arriva in quell'istante riceve un 502. Così le tiene aperte più di Render.
+  server.keepAliveTimeout = 120000;
+  server.headersTimeout = 125000;
 }
 
 module.exports = { app, cleanNote, cleanSeries, cleanBank, applyPlan };

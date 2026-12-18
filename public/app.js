@@ -96,17 +96,40 @@
     toastTimer = setTimeout(() => { el.hidden = true; }, ms || 2600);
   }
 
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const BUSY = [502, 503, 504];
+
+  /* Le letture si riprovano da sole se il server si sta riavviando o risvegliando (502/503/504).
+     I salvataggi no, per non creare note doppie: mostrano un messaggio chiaro. */
   async function api(method, url, body) {
-    const res = await fetch(url, {
-      method,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
-      body: body ? JSON.stringify(body) : undefined
-    });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(json.detail || json.error || 'Errore del server');
-    return json;
+    const tries = method === 'GET' ? 4 : 1;
+    let last;
+    for (let i = 0; i < tries; i++) {
+      if (i) await wait([0, 3000, 8000, 15000][i]);
+      let res;
+      try {
+        res = await fetch(url, {
+          method,
+          cache: 'no-store',
+          headers: body ? { 'Content-Type': 'application/json' } : undefined,
+          body: body ? JSON.stringify(body) : undefined
+        });
+      } catch (e) {
+        last = new Error('connessione assente o server che si sta risvegliando');
+        continue;
+      }
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) return json;
+      if (BUSY.includes(res.status)) {
+        last = new Error('il server si sta riavviando o risvegliando, errore ' + res.status + (method === 'GET' ? '' : ': riprova tra un minuto'));
+        continue;
+      }
+      throw new Error(json.detail || json.error || ('Errore del server ' + res.status));
+    }
+    throw last;
   }
 
+  let retryTimer;
   async function load(quiet) {
     try {
       const json = await api('GET', '/api/data');
@@ -122,7 +145,10 @@
           notes = c.notes || notes; series = c.series || series;
         } catch (er) { /* ignora */ }
       }
-      setStatus('Offline', 'err', 'Impossibile leggere le note dal server (' + e.message + '). Vedi l\'ultima copia salvata su questo dispositivo.');
+      setStatus('Offline', 'err', 'Impossibile leggere le note dal server (' + e.message + '). Vedi l\'ultima copia salvata su questo dispositivo: riprovo da sola tra poco.');
+      // riprova presto invece di aspettare il prossimo aggiornamento
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => { if (!document.hidden) load(true); }, 20000);
     }
     renderAll();
   }
